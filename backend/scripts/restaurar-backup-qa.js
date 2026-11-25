@@ -71,7 +71,7 @@ async function executar() {
       esperados.configuracoes_sistema = JSON.parse(JSON.stringify((await pool.query('SELECT * FROM configuracoes_sistema ORDER BY id')).rows));
     }
     if (!esperados.creditos_fonada && esperados.fonadas.some(p => p.creditos_usados > 0)) throw new Error('O backup contém uso de créditos, mas falta o histórico da carteira.');
-    esperados.saldo_cliente = esperados.saldo_cliente || [];
+    esperados.saldo_cliente = (esperados.saldo_cliente || []).map(m => ({ ...m, deposito_origem_id: m.deposito_origem_id ?? null, motivo: m.motivo ?? null }));
     esperados.fonadas = (esperados.fonadas || []).map(p => ({ ...p, saldo_utilizado: p.saldo_utilizado ?? '0.00' }));
     esperados.creditos_fonada = (esperados.creditos_fonada || []).map(m => ({ ...m, uso_estornado_id: m.uso_estornado_id ?? null, compra_ajustada_id: m.compra_ajustada_id ?? null, motivo: m.motivo ?? null }));
     esperados.fonadas = esperados.fonadas.map(p => ({ ...p, creditos_usados: p.creditos_usados ?? 0, credito_operacao: p.credito_operacao ?? null }));

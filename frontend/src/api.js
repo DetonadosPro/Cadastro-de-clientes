@@ -194,6 +194,7 @@ export const api = {
     },
     buscar: (id) => chamar(`/clientes/${id}`),
     buscarCadastro: (id) => chamar(`/clientes/${id}?historico=nao`),
+    cancelarSaldo: (id, depositoId, dados) => chamar(`/clientes/${id}/saldo/${depositoId}/cancelar`, { method: 'POST', body: JSON.stringify(dados) }),
     depositarSaldo: (id, dados) => chamar(`/clientes/${id}/saldo`, { method: 'POST', body: JSON.stringify(dados) }),
     creditos: (id) => chamar(`/clientes/${id}/creditos`),
     comprarCreditos: (id, dados) => chamar(`/clientes/${id}/creditos`, { method: 'POST', body: JSON.stringify(dados) }),

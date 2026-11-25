@@ -73,6 +73,25 @@ test('saldo em reais: depósito, desconto, repetição, concorrência, cobrança
     assert.equal((await enviar(`/fonadas/${pedido.id}`, 'DELETE')).status, 404); assert.equal(await saldo(), 20.25);
     const resumo = await enviar(`/clientes/${cliente.id}/resumo`, 'GET'); assert.equal(resumo.dados.creditos.saldo_reais, 20.25);
     await banco.iniciarBanco(); assert.equal(await saldo(), 20.25);
+    const depositoOriginal = (await banco.pool.query("SELECT id FROM saldo_cliente WHERE cliente_id = $1 AND tipo = 'DEPOSITO' ORDER BY id LIMIT 1", [cliente.id])).rows[0].id;
+    const cancelar = dados => enviar(`/clientes/${cliente.id}/saldo/${depositoOriginal}/cancelar`, 'POST', dados);
+    const correcao = { valor: 5, motivo: 'Valor digitado a mais', operacao: randomUUID() };
+    assert.equal((await cancelar({ ...correcao, motivo: '' })).status, 400);
+    assert.equal((await cancelar({ ...correcao, valor: 50.25 })).status, 409);
+    const repeticoes = await Promise.all([cancelar(correcao), cancelar(correcao)]);
+    assert.deepEqual(repeticoes.map(r => r.status), [200, 200]); assert.equal(await saldo(), 15.25);
+    assert.equal((await cancelar({ ...correcao, valor: 6 })).status, 409);
+    const recebimentos = await enviar(`/relatorios/recebimentos?inicio=${dia}&fim=${dia}&sistema=FONADA`, 'GET');
+    assert.equal(recebimentos.dados.fonada.valorTotal, 45.25);
+    const novoDeposito = await enviar(`/clientes/${cliente.id}/saldo`, 'POST', { ...deposito, valor: 10, operacao: randomUUID() });
+    const novoId = novoDeposito.dados.movimentos_saldo.find(m => m.tipo === 'DEPOSITO').id;
+    const cancelamentos = await Promise.all([1, 2].map(() => enviar(`/clientes/${cliente.id}/saldo/${novoId}/cancelar`, 'POST', { valor: 10, motivo: 'Desistência', operacao: randomUUID() })));
+    assert.deepEqual(cancelamentos.map(r => r.status).sort(), [200, 409]); assert.equal(await saldo(), 15.25);
+    const historico = await carteira(banco.pool, cliente.id);
+    assert.equal(historico.movimentos_saldo.filter(m => m.tipo === 'AJUSTE').length, 2);
+    assert.equal(Number(historico.movimentos_saldo.find(m => m.id === novoId).restante_centavos), 0);
+    await banco.iniciarBanco(); assert.equal(await saldo(), 15.25);
+
   } finally {
     if (servidor) await new Promise(resolve => servidor.close(resolve));
     if (banco) await banco.pool.end();

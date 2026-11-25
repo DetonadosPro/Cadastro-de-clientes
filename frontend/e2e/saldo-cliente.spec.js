@@ -55,3 +55,26 @@ test('ficha completa e ficha rápida destacam o valor antecipado', async ({ page
   await expect(dialogo.locator('.saldo-rapido')).toContainText('R$ 150,00');
   await page.screenshot({ path: 'test-results/saldo-rapida.png', fullPage: true });
 });
+
+test('cancelar lançamento permite corrigir parte do valor com motivo e atualiza saldo', async ({page}) => {
+  await preparar(page, 50);
+  let enviado;
+  const movimento = {id:10, tipo:'DEPOSITO', centavos:5000, restante_centavos:5000, data_pedido:'25/11/26', horario_pedido:'10:00', usuario:'QA', forma:'PIX'};
+  await page.route('**/api/clientes/1', route => route.fulfill({json:{cliente:{id:1,nome:'CLIENTE SALDO'},pedidosFonada:[],pedidosAoVivo:[],creditos:{saldo_reais:50,movimentos_saldo:[movimento]}}}));
+  await page.route('**/api/clientes/1/saldo/10/cancelar', route => {
+    enviado=route.request().postDataJSON();
+    return route.fulfill({json:{saldo_reais:45,movimentos_saldo:[{...movimento,restante_centavos:4500},{id:11,tipo:'AJUSTE',centavos:-500,deposito_origem_id:10,motivo:enviado.motivo,data_pedido:'25/11/26',usuario:'QA'}]}});
+  });
+  await page.goto('/clientes/1');
+  await page.getByText('Movimentações do saldo',{exact:true}).click();
+  await page.getByRole('button',{name:'Cancelar lançamento',exact:true}).click();
+  const dialogo=page.getByRole('dialog',{name:'Cancelar lançamento de saldo'});
+  await expect(dialogo.getByLabel('Valor a cancelar')).toHaveValue('50,00');
+  await dialogo.getByLabel('Valor a cancelar').fill('500');
+  await dialogo.getByLabel('Motivo do cancelamento').fill('Valor lançado a mais');
+  await dialogo.getByRole('button',{name:'Confirmar cancelamento'}).click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByLabel('Saldo antecipado do cliente')).toContainText('R$ 45,00');
+  expect(enviado.valor).toBe(5); expect(enviado.motivo).toBe('Valor lançado a mais');
+  await expect(page.getByText('Cancelamento do lançamento #10')).toBeVisible();
+});

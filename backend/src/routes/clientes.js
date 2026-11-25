@@ -697,6 +697,22 @@ router.get('/:id/creditos', async (req, res) => {
   catch (erro) { res.status(500).json({ erro: 'Não foi possível consultar os créditos.' }); }
 });
 
+router.post('/:id/saldo/:depositoId/cancelar', async (req, res) => {
+  if (!/^[1-9]\d*$/.test(req.params.depositoId) || Number(req.params.depositoId) > 2147483647) return res.status(400).json({ erro: 'Lançamento inválido.' });
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await require('../utils/saldoCliente').cancelarLancamento(client, req.params.id, req.params.depositoId, req.body, req.usuario.usuario);
+    const resultado = await carteira(client, req.params.id);
+    await client.query('COMMIT');
+    res.json(resultado);
+  } catch (erro) {
+    if (client) await client.query('ROLLBACK');
+    res.status(erro.status || 500).json({ erro: erro.status ? erro.message : 'Não foi possível cancelar. Consulte o histórico antes de tentar novamente.' });
+  } finally { client?.release(); }
+});
+
 router.post('/:id/saldo', async (req, res) => {
   let client;
   try {

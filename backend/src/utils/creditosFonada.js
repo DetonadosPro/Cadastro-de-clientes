@@ -39,6 +39,9 @@ async function criarEstruturaCreditos(banco) {
     criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
   await banco.query('CREATE INDEX IF NOT EXISTS idx_saldo_cliente ON saldo_cliente(cliente_id, id DESC)');
+  await banco.query('ALTER TABLE saldo_cliente ADD COLUMN IF NOT EXISTS deposito_origem_id INTEGER REFERENCES saldo_cliente(id)');
+  await banco.query('ALTER TABLE saldo_cliente ADD COLUMN IF NOT EXISTS motivo TEXT');
+  await banco.query('CREATE INDEX IF NOT EXISTS idx_saldo_deposito_origem ON saldo_cliente(deposito_origem_id)');
   // A venda é o pacote pago. A mensagem custeada por crédito não vende novamente.
   await banco.query(`CREATE OR REPLACE VIEW financeiro_fonada AS
     SELECT f.id, f.cliente_id, f.nome_comprador, f.senha_os, f.valor::numeric AS valor,
@@ -56,9 +59,11 @@ async function criarEstruturaCreditos(banco) {
     WHERE COALESCE(f.saldo_utilizado, 0) = 0 AND COALESCE(f.periodo, '') <> 'SALDO'
     UNION ALL
     SELECT -m.id, m.cliente_id, COALESCE(c.nome, m.nome_cliente), 'DEPÓSITO #' || m.id,
-      m.centavos / 100.0, m.forma, m.data_pedido, m.horario_pedido, m.data_pedido, 'SIM', 'NÃO',
+      (m.centavos + COALESCE(a.total, 0)) / 100.0, m.forma, m.data_pedido, m.horario_pedido, m.data_pedido, 'SIM', 'NÃO',
       m.usuario, NULL::timestamp, '/clientes/' || m.cliente_id, 'SALDO'
-    FROM saldo_cliente m LEFT JOIN clientes c ON c.id = m.cliente_id WHERE m.tipo = 'DEPOSITO'`);
+    FROM saldo_cliente m LEFT JOIN clientes c ON c.id = m.cliente_id
+    LEFT JOIN (SELECT deposito_origem_id, SUM(centavos) AS total FROM saldo_cliente WHERE tipo = 'AJUSTE' GROUP BY deposito_origem_id) a ON a.deposito_origem_id = m.id
+    WHERE m.tipo = 'DEPOSITO' AND m.centavos + COALESCE(a.total, 0) > 0`);
 
 }
 
