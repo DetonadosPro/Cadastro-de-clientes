@@ -91,7 +91,7 @@ async function montarResumoDoDia() {
   // ano e os espaços dos formatos legados, sem carregar o histórico inteiro.
   const diaMes = `%${hoje.slice(0, 5)}/%`;
 
-  const [fonadasResultado, aoVivoResultado, financeiroResultado] = await Promise.all([
+  const [fonadasResultado, aoVivoResultado, financeiroResultado, recebimentosResultado] = await Promise.all([
     db.query(`
       SELECT id, senha_os, nome_comprador, data_pedido, comprador_whatsapp, comprador_celular,
              p1_dia, p1_horario, p1_para, p1_tema, p1_fixo, p1_celular, p1_quem_oferece, p1_resultado,
@@ -109,12 +109,14 @@ async function montarResumoDoDia() {
     `, [diaMes]),
     db.query(`SELECT valor, data_pedido, data_pagamento, pagou FROM financeiro_fonada
       WHERE excluido_em IS NULL AND (data_pedido LIKE $1 OR data_pagamento LIKE $1)`, [diaMes]),
+    db.query(`SELECT valor, data_pagamento, pagou FROM recebimentos_fonada
+      WHERE excluido_em IS NULL AND data_pagamento LIKE $1`, [diaMes]),
   ]);
 
   // --- FONADA ---
   const fonadas = fonadasResultado.rows;
   const fonadasVendidasHoje = financeiroResultado.rows.filter((l) => paraChaveComparavel(l.data_pedido) === hojeChave);
-  const fonadasRecebidasHoje = financeiroResultado.rows.filter((l) => paraChaveComparavel(l.data_pagamento) === hojeChave && l.pagou === 'SIM');
+  const fonadasRecebidasHoje = recebimentosResultado.rows.filter((l) => paraChaveComparavel(l.data_pagamento) === hojeChave && l.pagou === 'SIM');
   const fonadasPendentesHoje = fonadasVendidasHoje.filter((l) => l.pagou !== 'SIM');
 
   const resumoFonada = {

@@ -29,6 +29,16 @@ async function criarEstruturaCreditos(banco) {
       SELECT compra_ajustada_id, SUM(quantidade) AS quantidade, SUM(valor) AS valor
       FROM creditos_fonada WHERE tipo = 'AJUSTE' GROUP BY compra_ajustada_id
     ) a ON a.compra_ajustada_id = m.id WHERE m.tipo = 'COMPRA'`);
+  await banco.query('ALTER TABLE fonadas ADD COLUMN IF NOT EXISTS saldo_utilizado NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (saldo_utilizado >= 0)');
+  await banco.query(`CREATE TABLE IF NOT EXISTS saldo_cliente (
+    id SERIAL PRIMARY KEY, cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    nome_cliente TEXT NOT NULL, tipo TEXT NOT NULL CHECK (tipo IN ('DEPOSITO', 'USO', 'ESTORNO', 'AJUSTE')),
+    centavos BIGINT NOT NULL CHECK (centavos <> 0), forma TEXT, usuario TEXT NOT NULL,
+    data_pedido TEXT NOT NULL, horario_pedido TEXT NOT NULL, operacao UUID NOT NULL UNIQUE,
+    pedido_id INTEGER REFERENCES fonadas(id) ON DELETE SET NULL, senha_os TEXT,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await banco.query('CREATE INDEX IF NOT EXISTS idx_saldo_cliente ON saldo_cliente(cliente_id, id DESC)');
   // A venda é o pacote pago. A mensagem custeada por crédito não vende novamente.
   await banco.query(`CREATE OR REPLACE VIEW financeiro_fonada AS
     SELECT f.id, f.cliente_id, f.nome_comprador, f.senha_os, f.valor::numeric AS valor,
@@ -41,6 +51,15 @@ async function criarEstruturaCreditos(banco) {
       m.usuario, NULL::timestamp, CASE WHEN m.cliente_id IS NOT NULL THEN '/clientes/' || m.cliente_id END, 'CREDITOS'
     FROM compras_creditos_fonada m LEFT JOIN clientes c ON c.id = m.cliente_id
     WHERE m.quantidade_atual > 0 OR m.valor_atual > 0`);
+  await banco.query(`CREATE OR REPLACE VIEW recebimentos_fonada AS
+    SELECT v.* FROM financeiro_fonada v LEFT JOIN fonadas f ON v.tipo_registro = 'PEDIDO' AND f.id = v.id
+    WHERE COALESCE(f.saldo_utilizado, 0) = 0 AND COALESCE(f.periodo, '') <> 'SALDO'
+    UNION ALL
+    SELECT -m.id, m.cliente_id, COALESCE(c.nome, m.nome_cliente), 'DEPÓSITO #' || m.id,
+      m.centavos / 100.0, m.forma, m.data_pedido, m.horario_pedido, m.data_pedido, 'SIM', 'NÃO',
+      m.usuario, NULL::timestamp, '/clientes/' || m.cliente_id, 'SALDO'
+    FROM saldo_cliente m LEFT JOIN clientes c ON c.id = m.cliente_id WHERE m.tipo = 'DEPOSITO'`);
+
 }
 
 function falha(erro, status = 409) { return Object.assign(new Error(erro), { status }); }
@@ -60,7 +79,7 @@ async function carteira(banco, clienteId, historico = true) {
     WHERE cliente_id = $1 ORDER BY id DESC LIMIT 100`, [clienteId])).rows : [];
   const comprasCorrigiveis = historico ? (await banco.query(`SELECT id, quantidade, valor, quantidade_atual, valor_atual, forma, data_pedido, horario_pedido
     FROM compras_creditos_fonada WHERE cliente_id = $1 AND (quantidade_atual > 0 OR valor_atual > 0) ORDER BY id DESC`, [clienteId])).rows : [];
-  return { ...resumo, movimentos, comprasCorrigiveis };
+  return { ...resumo, movimentos, comprasCorrigiveis, ...await require('./saldoCliente').resumoSaldo(banco, clienteId, historico) };
 }
 
 async function comprarCreditos(banco, clienteId, dados, usuario) {

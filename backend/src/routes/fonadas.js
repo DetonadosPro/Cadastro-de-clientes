@@ -15,6 +15,7 @@ const { situacaoSegundaMensagem, validarDataUsoSegundaMensagem, houveAlteracaoP2
 
 const router = express.Router();
 const { consumirCreditos, devolverCreditos, uuidValido, falha } = require('../utils/creditosFonada');
+const { centavos, prepararPagamento, movimentar, atualizarComSaldo } = require('../utils/saldoCliente');
 const { dataCurtaValida } = require('../utils/validarDataCurta');
 router.param('id', (req, res, next, id) => {
   if (!/^[1-9]\d*$/.test(id)) return res.status(400).json({ erro: 'ID de pedido inválido.' });
@@ -28,7 +29,7 @@ const CAMPOS = [
   'comprador_fixo', 'comprador_whatsapp', 'comprador_celular', 'comprador_endereco', 'comprador_complemento', 'comprador_bairro', 'comprador_referencia',
   'valor', 'cobranca', 'periodo', 'pagou', 'recebi',
   'vender', 'status', 'impresso', 'vendedor_usuario',
-  'creditos_usados', 'credito_operacao', 'segunda_mensagem_liberada',
+  'creditos_usados', 'credito_operacao', 'segunda_mensagem_liberada', 'saldo_utilizado',
 ];
 
 const FILTROS_FONADA = {
@@ -177,14 +178,15 @@ router.get('/:id', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const dados = { ...req.body, ...registroPedidoBrasilia() };
+    const dados = { ...req.body, ...registroPedidoBrasilia(), saldo_utilizado: 0 };
+    if (dados.usar_saldo !== undefined && typeof dados.usar_saldo !== 'boolean') throw falha('Opção de uso do saldo inválida.', 400);
     if (dados.segunda_mensagem_liberada !== undefined && typeof dados.segunda_mensagem_liberada !== 'boolean') return res.status(400).json({ erro: 'Liberação da segunda mensagem inválida.' });
     if (dados.creditos_usados !== undefined && ![0, 1].includes(dados.creditos_usados)) return res.status(400).json({ erro: 'Cada novo pedido utiliza um crédito, incluindo a segunda mensagem.' });
     dados.creditos_usados = dados.creditos_usados || 0;
     if (dados.creditos_usados) {
       if (!dados.cliente_id || !uuidValido(dados.credito_operacao)) return res.status(400).json({ erro: 'Cliente e identificação do uso de créditos são obrigatórios.' });
       Object.assign(dados, { valor: 0, cobranca: '', periodo: 'CRÉDITOS', pagou: 'SIM', recebi: '' });
-    } else dados.credito_operacao = null;
+    } else if (!uuidValido(dados.credito_operacao)) dados.credito_operacao = null;
 
     if (dados.cliente_id) {
       if (!/^[1-9]\d*$/.test(String(dados.cliente_id)) || Number(dados.cliente_id) > 2147483647) {
@@ -216,9 +218,6 @@ router.post('/', async (req, res) => {
     }
     if (Number(dados.valor) >= 100) {
       return res.status(400).json({ erro:'O valor da Fonada deve ser menor que R$ 100,00.', campo:'valor' });
-    }
-    if (!dados.creditos_usados && (dados.valor === undefined || dados.valor === null || !Number.isFinite(Number(dados.valor)) || Number(dados.valor) < 0 || !String(dados.cobranca || '').trim() || !String(dados.periodo || '').trim())) {
-      return res.status(400).json({ erro: 'Informe valor, dia de cobrança e período válidos.' });
     }
     for (const campo of ['p1_dia', 'p2_dia', 'cobranca']) {
       if (dados[campo] && !dataCurtaValida(dados[campo])) {
@@ -264,14 +263,17 @@ router.post('/', async (req, res) => {
         dados.comprador_bairro = atual.bairro;
         dados.comprador_referencia = atual.referencia;
       }
-      if (dados.creditos_usados) {
+      if (dados.credito_operacao) {
         const anterior = (await client.query('SELECT * FROM fonadas WHERE credito_operacao = $1', [dados.credito_operacao])).rows[0];
         if (anterior) {
-          if (anterior.cliente_id !== Number(dados.cliente_id) || anterior.creditos_usados !== dados.creditos_usados || anterior.excluido_em) throw falha('Esta identificação já pertence a outro pedido.');
+          if (anterior.cliente_id !== Number(dados.cliente_id) || anterior.creditos_usados !== dados.creditos_usados || (!dados.creditos_usados && Number(anterior.valor) !== Number(dados.valor)) || anterior.excluido_em) throw falha('Esta identificação já pertence a outro pedido.');
           await client.query('COMMIT');
           return res.status(200).json(anterior);
         }
       }
+      await prepararPagamento(client, dados);
+      if (!dados.creditos_usados) centavos(dados.valor);
+      if (!dados.creditos_usados && !dados.saldo_utilizado && (!String(dados.cobranca || '').trim() || !String(dados.periodo || '').trim())) throw falha('Informe o dia de cobrança e o período.', 400);
       const campos = CAMPOS.filter((c) => dados[c] !== undefined);
       const placeholders = campos.map((_, i) => `$${i + 1}`).join(', ');
       const valores = campos.map((c) => dados[c]);
@@ -279,6 +281,7 @@ router.post('/', async (req, res) => {
         `INSERT INTO fonadas (${campos.join(', ')}) VALUES (${placeholders}) RETURNING *`, valores
       );
       if (dados.creditos_usados) await consumirCreditos(client, resultado.rows[0], req.usuario.usuario);
+      if (dados.saldo_utilizado > 0) await movimentar(client, resultado.rows[0], -centavos(dados.saldo_utilizado), req.usuario.usuario);
       await client.query('COMMIT');
       res.status(201).json(resultado.rows[0]);
     } catch (erro) {
@@ -310,6 +313,12 @@ router.put('/:id', async (req, res) => {
     const dados = req.body;
     if (dados.segunda_mensagem_liberada !== undefined && typeof dados.segunda_mensagem_liberada !== 'boolean') return res.status(400).json({ erro: 'Liberação da segunda mensagem inválida.' });
     if (dados.creditos_usados !== undefined && dados.creditos_usados !== existente.creditos_usados) return res.status(409).json({ erro: 'A quantidade de créditos de um pedido salvo não pode ser alterada. Crie outro pedido para usar novos créditos.' });
+    if (Number(existente.saldo_utilizado) > 0) {
+      if (dados.cliente_id !== undefined && Number(dados.cliente_id) !== existente.cliente_id) throw falha('Um pedido pago com saldo não pode mudar de cliente.');
+      const valor = dados.valor ?? existente.valor;
+      centavos(valor);
+      Object.assign(dados, { valor, saldo_utilizado: valor, pagou: 'SIM', cobranca: '', periodo: 'SALDO', recebi: '' });
+    }
     if (existente.creditos_usados > 0) {
       if (dados.cliente_id !== undefined && Number(dados.cliente_id) !== existente.cliente_id) return res.status(409).json({ erro: 'Um pedido pago com créditos não pode mudar de cliente.' });
       Object.assign(dados, { valor: 0, cobranca: '', periodo: 'CRÉDITOS', pagou: 'SIM', recebi: '' });
@@ -339,7 +348,8 @@ router.put('/:id', async (req, res) => {
       }
     }
     // A edição da mensagem não muda quando a venda foi registrada.
-    const campos = CAMPOS.filter((c) => !['data_pedido', 'horario_pedido', 'creditos_usados', 'credito_operacao'].includes(c) && dados[c] !== undefined);
+    const campos = CAMPOS.filter((c) => !['data_pedido', 'horario_pedido', 'creditos_usados', 'credito_operacao', 'saldo_utilizado'].includes(c) && dados[c] !== undefined);
+    if (Number(existente.saldo_utilizado) > 0) campos.push('saldo_utilizado');
     if (campos.length === 0) return res.status(400).json({ erro: 'Nenhum campo para atualizar.' });
     if (!Number.isSafeInteger(dados.versao) || dados.versao < 1) {
       return res.status(400).json({ erro: 'A versão do pedido é obrigatória para salvar.' });
@@ -349,18 +359,21 @@ router.put('/:id', async (req, res) => {
     const valores = campos.map((c) => dados[c]);
     const idxId = campos.length + 1;
 
-    const resultado = await db.query(
+    const atualizar = banco => banco.query(
       `UPDATE fonadas SET ${setClause}, atualizado_em = NOW(), versao = versao + 1
        WHERE id = $${idxId} AND versao = $${idxId + 1} AND excluido_em IS NULL RETURNING *`,
       [...valores, req.params.id, dados.versao]
     );
+    const resultado = Number(existente.saldo_utilizado) > 0
+      ? await atualizarComSaldo(pool, existente, dados.valor, req.usuario.usuario, atualizar)
+      : await atualizar(db);
     if (resultado.rows.length === 0) {
       return res.status(409).json({ erro: 'Pedido alterado por outra pessoa. Recarregue a página antes de salvar novamente.' });
     }
     res.json({ ...resultado.rows[0], mensagemEmHaver: situacaoSegundaMensagem(resultado.rows[0]) });
   } catch (erro) {
     console.error('Erro ao atualizar fonada:', erro);
-    res.status(500).json({ erro: 'Erro ao atualizar registro.' });
+    res.status(erro.status || 500).json({ erro: erro.status ? erro.message : 'Erro ao atualizar registro.' });
   }
 });
 
@@ -381,6 +394,7 @@ router.delete('/:id', async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(409).json({ erro: 'Pedido removido ou transferido. Recarregue antes de excluir.' });
     }
+    if (Number(pedido.saldo_utilizado) > 0) await movimentar(client, pedido, centavos(pedido.saldo_utilizado), req.usuario?.usuario || 'SISTEMA', 'ESTORNO');
     await devolverCreditos(client, pedido, req.usuario?.usuario || 'SISTEMA');
     // O histórico de tentativas ("não atendeu") referencia o pedido
     // por chave estrangeira — sem apagar essas linhas primeiro, o

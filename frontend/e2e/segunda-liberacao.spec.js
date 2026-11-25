@@ -42,3 +42,18 @@ test('atalho não desbloqueia pedido de cliente bloqueado',async({page})=>{
   await page.keyboard.press('Control+q');
   await expect(page.getByLabel('Para da 2ª mensagem',{exact:true})).toBeDisabled();
 });
+
+test('remarcação abre com hoje e calendário acima do recorte do diálogo', async ({page}) => {
+  await preparar(page);
+  await page.getByTitle('Não atendeu', {exact:true}).first().click();
+  const dialogo = page.getByRole('dialog');
+  const hoje = new Date().toLocaleDateString('pt-BR', {timeZone:'America/Sao_Paulo',year:'2-digit',month:'2-digit',day:'2-digit'});
+  await expect(dialogo.getByPlaceholder('dd/mm/aa')).toHaveValue(hoje);
+  await dialogo.getByRole('button',{name:'Escolher no calendário'}).click();
+  const calendario = dialogo.locator('.calendario-popover');
+  await expect(calendario).toBeVisible();
+  expect(await calendario.evaluate(el=>el.matches(':popover-open'))).toBe(true);
+  const box=await calendario.boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y+box.height).toBeLessThanOrEqual(page.viewportSize().height);
+});

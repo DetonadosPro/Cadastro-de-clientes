@@ -17,7 +17,7 @@ function dataLocal(valor){
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3,'0')}`;
 }
 
-test('PostgreSQL local: restaura as 12 tabelas, preserva snapshot e mantém resumo financeiro',{
+test('PostgreSQL local: restaura todas as tabelas, preserva snapshot e mantém resumo financeiro',{
   skip:!process.env.TEST_DATABASE_URL,timeout:60000,
 },async()=>{
   const url=new URL(process.env.TEST_DATABASE_URL);
@@ -51,6 +51,7 @@ test('PostgreSQL local: restaura as 12 tabelas, preserva snapshot e mantém resu
     await banco.pool.query('UPDATE fonadas SET p1_dia=$1,data_pagamento=$1,pagou=$2 WHERE id=2',[hoje,'SIM']);
     await banco.pool.query("INSERT INTO ao_vivo(cliente_id,comprador,numero_os,data_pedido,dia_entrega,valor,pagou,data_pagou,valor_recebido) VALUES (1,'Fictício','9000',$1,$2,80,'SIM',$1,75)",[curto,hoje]);
     await banco.pool.query("INSERT INTO creditos_fonada(cliente_id,nome_cliente,tipo,quantidade,valor,forma,data_pedido,horario_pedido,usuario,operacao) VALUES (1,'Cliente fictício','COMPRA',5,50,'PIX',$1,'12:00','QA_BACKUP',$2)",[curto,randomUUID()]);
+
     await banco.pool.query("INSERT INTO tentativas_contato(pedido_id,mensagem,data_hora_tentativa,observacao) VALUES(1,1,'01/11/26 12:00','Texto com aspas \" e quebra\n de linha')");
     await banco.pool.query("INSERT INTO recall_registros(data_referencia,relacao_chave,cliente_id,cliente_nome,aniversariante_nome,pedido_origem_id) VALUES('2026-11-01','QA',1,'Fictício','Pessoa fictícia',1)");
     await banco.pool.query('INSERT INTO duplicatas_descartadas(cliente_menor_id,cliente_maior_id) VALUES(1,2)');
@@ -66,6 +67,7 @@ test('PostgreSQL local: restaura as 12 tabelas, preserva snapshot e mantém resu
     banco.db.query=consultar;
     assert.deepEqual(atual,anterior,'O resumo completo, incluindo créditos e datas legadas, deve continuar igual.');
     assert.ok(lidas.depois<lidas.antes);
+    await banco.pool.query("INSERT INTO saldo_cliente(cliente_id,nome_cliente,tipo,centavos,forma,usuario,data_pedido,horario_pedido,operacao) VALUES (1,'Cliente fictício','DEPOSITO',12345,'PIX','QA_BACKUP',$1,'12:00',$2)",[curto,randomUUID()]);
     const ordens={duplicatas_descartadas:'cliente_menor_id,cliente_maior_id',contadores_os:'sistema'};
     const esperados={};
     for(const tabela of TABELAS_BACKUP)esperados[tabela]=JSON.parse(JSON.stringify((await banco.pool.query(`SELECT * FROM ${tabela} ORDER BY ${ordens[tabela]||'id'}`)).rows));
@@ -73,7 +75,7 @@ test('PostgreSQL local: restaura as 12 tabelas, preserva snapshot e mantém resu
     const artefatos=require.resolve('../src/tarefas/qaArtefatos');require.cache[artefatos]={id:artefatos,filename:artefatos,loaded:true,exports:{pastaArtefatosQa:async()=>pasta}};
     const email=require.resolve('../src/servicos/email');require.cache[email]={id:email,filename:email,loaded:true,exports:{enviarEmail:async()=>{throw new Error('Envio externo proibido neste teste');}}};
     const r=await require('../src/tarefas/backupSemanal').rodarBackupSemanal();
-    assert.equal(r.ok,true);assert.equal(r.arquivos.length,12);
+    assert.equal(r.ok,true);assert.equal(r.arquivos.length,TABELAS_BACKUP.length);
     const restore=bancos[1].pool;
     assert.equal((await restore.query('SELECT current_schema() nome')).rows[0].nome,destino);
     await restore.query(`TRUNCATE ${TABELAS_BACKUP.join(',')} RESTART IDENTITY CASCADE`);
@@ -99,7 +101,7 @@ test('PostgreSQL local: restaura as 12 tabelas, preserva snapshot e mantém resu
       assert.deepEqual(linhas,esperados.clientes);
       await client.query('COMMIT');
     }finally{await client.query('ROLLBACK');client.release();}
-    console.log(JSON.stringify({validacao:'backup-restauracao-local',tabelas:12,registros,resumoIdentico:true,linhasLidasResumo:lidas,snapshotConcorrente:true,enviosExternos:0}));
+    console.log(JSON.stringify({validacao:'backup-restauracao-local',tabelas:TABELAS_BACKUP.length,registros,resumoIdentico:true,linhasLidasResumo:lidas,snapshotConcorrente:true,enviosExternos:0}));
   }finally{
     await Promise.all(bancos.map(b=>b.pool.end()));
     for(const schema of [fonte,destino]){

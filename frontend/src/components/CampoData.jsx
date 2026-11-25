@@ -55,12 +55,23 @@ export default function CampoData({ value, onChange, placeholder, style, disable
     if (!aberto) return;
     const raiz = raizRef.current;
     const calendario = calendarioRef.current;
+    calendario.showPopover?.();
     function posicionar() {
+      const retangulo = raiz.getBoundingClientRect();
       const origem = raiz.getBoundingClientRect().left + raiz.clientLeft;
       const margem = 12;
       const limite = document.documentElement.clientWidth - calendario.offsetWidth - margem;
       const esquerda = Math.min(Math.max(origem, margem), Math.max(margem, limite));
-      calendario.style.left = `${esquerda - origem}px`;
+      calendario.style.position = 'fixed';
+      calendario.style.inset = 'auto';
+      calendario.style.margin = '0';
+      calendario.style.left = `${esquerda}px`;
+      const altura = calendario.offsetHeight;
+      const abaixo = retangulo.bottom + 6;
+      const topo = abaixo + altura <= window.innerHeight - margem ? abaixo : Math.max(margem, retangulo.top - altura - 6);
+      calendario.style.top = `${topo}px`;
+      calendario.style.maxHeight = `${window.innerHeight - 2 * margem}px`;
+      calendario.style.overflowY = 'auto';
     }
     // Ajusta antes de exibir, preservando o alinhamento com o campo
     // enquanto houver espaço e recuando quando chegar à borda da tela.
@@ -137,7 +148,7 @@ export default function CampoData({ value, onChange, placeholder, style, disable
       </button>
 
       {aberto && (
-        <div ref={calendarioRef} className="calendario-popover">
+        <div ref={calendarioRef} className="calendario-popover" popover="manual">
           <div className="calendario-cabecalho">
             <button type="button" onClick={() => setMesVisivel(new Date(mesVisivel.getFullYear(), mesVisivel.getMonth() - 1, 1))} aria-label="Mês anterior">‹</button>
             <span>{NOMES_MES[mesVisivel.getMonth()]} de {mesVisivel.getFullYear()}</span>

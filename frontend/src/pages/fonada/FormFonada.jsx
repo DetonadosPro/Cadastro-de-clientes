@@ -1,3 +1,4 @@
+import { reaisSaldo } from '../../components/SaldoCliente.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useSmartBack } from '../../hooks/useSmartBack.js';
@@ -15,7 +16,7 @@ import './pagamento-registro.css';
 import '../../creditos-fonada.css';
 
 const VAZIO = {
-  creditos_usados: 0, credito_operacao: '', segunda_mensagem_liberada: false,
+  saldo_utilizado: 0, usar_saldo: true, creditos_usados: 0, credito_operacao: '', segunda_mensagem_liberada: false,
   senha_os: '', cliente_id: null, data_pedido: '', horario_pedido: '', nascimento: '', tipo: '', recall: 'NÃO', recall_codigo: '',
   p1_dia: '', p1_para: '', p1_tema: '', p1_mensagem: '', p1_fixo: '', p1_celular: '', p1_horario: '', p1_quem_oferece: '', p1_resultado: '',
   p2_dia: '', p2_para: '', p2_tema: '', p2_mensagem: '', p2_fixo: '', p2_celular: '', p2_horario: '', p2_quem_oferece: '', p2_resultado: '',
@@ -201,6 +202,7 @@ export default function FormFonada() {
     }
   }
 
+  const operacaoSaldo = useRef(crypto.randomUUID());
   const novoRascunhoId = useMemo(() => crypto.randomUUID(), [location.key]);
   const chaveRascunho = editando ? `editar-${id}` : `novo-${rascunhoIdUrl || novoRascunhoId}`;
   const rascunhoFonada = rascunhosFonada[chaveRascunho];
@@ -221,6 +223,8 @@ export default function FormFonada() {
       .catch(err => { if (ativo) setErroCreditos(err.message); });
     return () => { ativo = false; };
   }, [dados.cliente_id, chaveRascunho]);
+  const saldoDisponivel = Number(carteira?.saldo_reais || 0);
+  const pagarComSaldo = !dados.creditos_usados && (editando ? Number(dados.saldo_utilizado) > 0 : dados.usar_saldo !== false && saldoDisponivel > 0);
   function selecionarCreditos(quantidade) {
     const novo = { ...dados, creditos_usados: quantidade, credito_operacao: dados.credito_operacao || crypto.randomUUID() };
     setDados(novo); salvarRascunhoFonada(chaveRascunho, novo, cliente);
@@ -286,6 +290,8 @@ export default function FormFonada() {
         Object.keys(VAZIO).forEach((campo) => { normalizado[campo] = pedido[campo] ?? ''; });
         normalizado.valor = numeroParaValorMonetario(pedido.valor);
         normalizado.creditos_usados = Number(pedido.creditos_usados || 0);
+        normalizado.saldo_utilizado = Number(pedido.saldo_utilizado || 0);
+        normalizado.usar_saldo = Number(pedido.saldo_utilizado) > 0;
         normalizado.versao = pedido.versao;
         setDados(normalizado);
         setMensagemEmHaver(pedido.mensagemEmHaver || null);
@@ -373,6 +379,8 @@ export default function FormFonada() {
         Object.keys(VAZIO).forEach((campo) => { normalizado[campo] = pedido[campo] ?? ''; });
         normalizado.valor = numeroParaValorMonetario(pedido.valor);
         normalizado.creditos_usados = Number(pedido.creditos_usados || 0);
+        normalizado.saldo_utilizado = Number(pedido.saldo_utilizado || 0);
+        normalizado.usar_saldo = Number(pedido.saldo_utilizado) > 0;
         normalizado.versao = pedido.versao;
         setDados(normalizado);
         setMensagemEmHaver(pedido.mensagemEmHaver || null);
@@ -430,7 +438,7 @@ export default function FormFonada() {
   function abrirRemarcarMensagem(mensagem) {
     setRemarcarAberto(mensagem);
     setObservacaoRemarcar('');
-    setRemarcadoDia('');
+    setRemarcadoDia(dataHoraAtual().data);
     setRemarcadoHorario('');
   }
 
@@ -543,7 +551,8 @@ export default function FormFonada() {
     // visualmente o primeiro campo faltando, em vez de deixar salvar
     // silenciosamente incompleto.
     if (dados.creditos_usados && !editando && (!carteira || Number(carteira.saldo || 0) < dados.creditos_usados)) { setErro('Saldo de créditos insuficiente. Adicione créditos na ficha do cliente ou selecione venda normal.'); return; }
-    const camposObrigatorios = dados.creditos_usados ? [] : [
+    if (pagarComSaldo && !editando && valorMonetarioParaNumero(dados.valor) > saldoDisponivel) { setErro('O saldo não cobre este pedido. Complete o saldo na ficha do cliente ou desmarque o uso de saldo para cobrar normalmente.'); return; }
+    const camposObrigatorios = dados.creditos_usados ? [] : pagarComSaldo ? [{ campo: 'valor', rotulo: 'Valor' }] : [
       { campo: 'valor', rotulo: 'Valor' },
       { campo: 'cobranca', rotulo: 'Cobrar dia' },
       { campo: 'periodo', rotulo: 'Período' },
@@ -565,6 +574,7 @@ export default function FormFonada() {
       { campo: 'p2_dia', rotulo: 'Dia da 2ª mensagem' },
       { campo: 'cobranca', rotulo: 'Dia de cobrança' },
     ]) {
+      if (campo === 'cobranca' && pagarComSaldo) continue;
       if (String(dados[campo] || '').trim() && !textoParaData(dados[campo])) {
         apontarCampo(campo, `${rotulo} precisa ser uma data válida.`);
         return;
@@ -580,6 +590,7 @@ export default function FormFonada() {
         { campo: 'p2_dia', rotulo: '2ª mensagem' },
         { campo: 'cobranca', rotulo: 'cobrança' },
       ].filter(({ campo }) => {
+        if (campo === 'cobranca' && pagarComSaldo) return false;
         if (campo === 'p2_dia' && !segundaMensagemLiberada(dados)) return false;
         const data = textoParaData(dados[campo]);
         return data && data.getTime() < hoje.getTime();
@@ -594,17 +605,19 @@ export default function FormFonada() {
         setConfirmacaoDatasPassadas(datasPassadas.map(({ rotulo, campo }) => ({ rotulo, data: dados[campo] })));
         return;
       }
-      const payload = { ...dados, valor: valorMonetarioParaNumero(dados.valor), ...(dados.creditos_usados ? { valor: 0, cobranca: '', periodo: 'CRÉDITOS', pagou: 'SIM' } : {}) };
+      const payload = { ...dados, credito_operacao: dados.credito_operacao || operacaoSaldo.current, valor: valorMonetarioParaNumero(dados.valor), ...(dados.creditos_usados ? { valor: 0, cobranca: '', periodo: 'CRÉDITOS', pagou: 'SIM' } : {}) };
+      if (pagarComSaldo) Object.assign(payload, { cobranca: '', periodo: 'SALDO', pagou: 'SIM' });
       if (!segundaMensagemLiberada(dados)) {
         const original = editando ? await api.fonada.buscar(id) : {};
         for (const campo of Object.keys(VAZIO).filter((campo) => campo.startsWith('p2_'))) payload[campo] = original[campo] || '';
       }
       if (editando) {
         const atualizado = await api.fonada.atualizar(id, payload);
-        setDados((anterior) => ({ ...anterior, versao: atualizado.versao,
+        setDados((anterior) => ({ ...anterior, versao: atualizado.versao, saldo_utilizado: Number(atualizado.saldo_utilizado || 0),
           ...Object.fromEntries(Object.keys(VAZIO).filter((campo) => campo.startsWith('p2_')).map((campo) => [campo, atualizado[campo] ?? ''])),
         }));
         setMensagemEmHaver(atualizado.mensagemEmHaver || null);
+        if (dados.cliente_id) await carregarCreditos(dados.cliente_id);
         limparRascunhoFonada(chaveRascunho);
         let recallAtualizado = true;
         if (recallRelacaoUrl && recallDataUrl) {
@@ -705,7 +718,12 @@ export default function FormFonada() {
           {cliente.bloqueio_motivo && <> Motivo: {cliente.bloqueio_motivo}</>}
         </div>
       )}
-      {(!editando || dados.creditos_usados > 0) && <div className="fonada-creditos">
+      {(saldoDisponivel > 0 || Number(dados.saldo_utilizado) > 0) && <aside className="saldo-pedido" aria-label="Saldo antecipado do cliente">
+        <div><span>SALDO DO CLIENTE · JÁ RECEBIDO</span><strong>{reaisSaldo(saldoDisponivel)}</strong></div>
+        <div>{editando ? <><b>{Number(dados.saldo_utilizado) > 0 ? `${reaisSaldo(dados.saldo_utilizado)} deste pedido pagos com saldo` : 'Há saldo disponível para os próximos pedidos'}</b><small>{Number(dados.saldo_utilizado) > 0 ? 'Pedido quitado. Sem nova cobrança.' : 'O pagamento deste pedido segue o registro original.'}</small></> : <><label><input type="checkbox" checked={dados.usar_saldo !== false} disabled={estaBloqueado || !!dados.creditos_usados} onChange={e => set('usar_saldo', e.target.checked)} />Descontar o valor deste pedido do saldo</label><small>{pagarComSaldo ? `Após salvar: ${reaisSaldo(Math.max(0, saldoDisponivel - (valorMonetarioParaNumero(dados.valor) || 0)))} disponíveis. Pedido quitado, sem cobrar novamente.` : 'Este pedido seguirá a cobrança normal.'}</small></>}</div>
+      </aside>}
+      {erroCreditos && <AvisoInline titulo="Saldo indisponível">{erroCreditos}<button type="button" onClick={() => carregarCreditos(dados.cliente_id)}>Consultar novamente</button></AvisoInline>}
+      {(dados.creditos_usados > 0 || Number(carteira?.saldo) > 0) && <div className="fonada-creditos">
         {editando ? <strong>PAGO COM {dados.creditos_usados} CRÉDITO(S) · SEM VENCIMENTO</strong> : <>
           <label><input type="checkbox" checked={dados.creditos_usados > 0} disabled={!carteira || estaBloqueado} onChange={e => selecionarCreditos(e.target.checked ? 1 : 0)} />Usar créditos de Fonada</label>
           <strong>{carteira ? `${Number(carteira.saldo || 0)} disponíveis` : 'Consultando saldo…'}</strong><button type="button" className="btn-small" onClick={() => carregarCreditos(dados.cliente_id)}>Atualizar saldo</button>
@@ -755,7 +773,8 @@ export default function FormFonada() {
                   }}
                 />
               </div>
-              {!dados.creditos_usados && <><div className="form-row">
+              {pagarComSaldo && <p className="saldo-quitado">Pago com saldo antecipado · sem dia de cobrança</p>}
+              {!dados.creditos_usados && !pagarComSaldo && <><div className="form-row">
                 <label style={{ minWidth: 'auto' }}>Cob. dia:</label>
                 <CampoData
                   aria-label="Dia da cobrança Fonada"
@@ -956,7 +975,7 @@ export default function FormFonada() {
 
           <div className="section-box section-box-somente-leitura pf-resumo-pedido pf-pagamento">
             <div className="section-title">Pagamento</div>
-            <div className="pf-pagamento-status"><span className={`tag ${dados.creditos_usados || dados.pagou === 'SIM' ? 'ok' : 'pendente'}`}>{dados.creditos_usados ? 'Pago com créditos' : dados.pagou === 'SIM' ? 'Pago' : 'A receber'}</span></div>
+            <div className="pf-pagamento-status"><span className={`tag ${pagarComSaldo || dados.creditos_usados || dados.pagou === 'SIM' ? 'ok' : 'pendente'}`}>{pagarComSaldo ? 'Pago com saldo' : dados.creditos_usados ? 'Pago com créditos' : dados.pagou === 'SIM' ? 'Pago' : 'A receber'}</span></div>
             <InfoLinha label="Data do pagamento" valor={dados.data_pagamento} />
             <InfoLinha label="Status" valor={dados.recebi} />
           </div>

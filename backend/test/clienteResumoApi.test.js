@@ -20,6 +20,7 @@ const haver = [
 require.cache[caminhoBanco] = { id: caminhoBanco, filename: caminhoBanco, loaded: true, exports: { db: { query: async (sql, valores) => {
   consultas.push({ sql, valores });
   if (sql.startsWith('SELECT * FROM clientes')) return { rows: valores[0] === '1' ? [{ id: 1, nome: 'MARIA', bloqueado: false }] : [] };
+  if (sql.includes('FROM saldo_cliente')) return { rows: [{ total: '12550' }] };
   if (sql.includes('FROM creditos_fonada')) return { rows: [{ saldo: 6, comprados: 6, usados: 0, valor_comprado: 72, compras: 1 }] };
   if (sql.includes('AS total_pedidos')) return { rows: [{ total_pedidos: 50, total_fonada: 40, total_aovivo: 10, pedidos_pendentes: 3, total_comprado: '700.00', valor_pendente: '60.00' }] };
   if (sql.includes('LIMIT 5')) return { rows: Array.from({ length: 5 }, (_, i) => ({ id: i + 20, tipo: 'Fonada', os: String(i + 120), data_pedido: '10/10/26', valor: 12, pagou: i ? '' : 'SIM' })) };
@@ -44,7 +45,8 @@ test('resumo entrega totais globais, pagamento e somente haver disponível em or
     assert.deepEqual(dados.mensagensEmHaver.map(p => p.id), [1, 3, 4]);
     assert.equal(dados.mensagensEmHaver[0].dataExpiracao, '10/10/2026');
     assert.equal(dados.mensagensEmHaver[0].rota, '/fonada/1');
-    assert.equal(consultas.length, 5);
+    assert.equal(dados.creditos.saldo_reais, 125.5);
+    assert.equal(consultas.length, 6);
     assert.ok(consultas.every(c => String(c.valores[0]) === '1' && /^\s*SELECT\b/.test(c.sql)));
     const agregacao = consultas.find(c => c.sql.includes('AS total_pedidos')).sql;
     assert.match(agregacao, /SUM\(valor\), 0\) AS total_comprado/);

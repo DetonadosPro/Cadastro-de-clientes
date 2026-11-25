@@ -528,6 +528,7 @@ router.post('/mesclar-automatico', async (req, res) => {
     await client.query('BEGIN');
     const ativos = await client.query('SELECT id FROM clientes WHERE id IN ($1, $2) AND excluido_em IS NULL ORDER BY id FOR UPDATE', [vencedor.id, perdedor.id]);
     if (ativos.rows.length !== 2) { await client.query('ROLLBACK'); return res.status(409).json({ erro: 'Um dos clientes foi alterado. Recarregue antes de mesclar.' }); }
+    await client.query('UPDATE saldo_cliente SET cliente_id = $1 WHERE cliente_id = $2', [vencedor.id, perdedor.id]);
     await client.query('UPDATE creditos_fonada SET cliente_id = $1 WHERE cliente_id = $2', [vencedor.id, perdedor.id]);
     await client.query('UPDATE fonadas SET cliente_id = $1, versao = versao + 1 WHERE cliente_id = $2', [vencedor.id, perdedor.id]);
     await client.query('UPDATE ao_vivo SET cliente_id = $1, versao = versao + 1 WHERE cliente_id = $2', [vencedor.id, perdedor.id]);
@@ -694,6 +695,21 @@ router.get('/:id', async (req, res) => {
 router.get('/:id/creditos', async (req, res) => {
   try { res.json(await carteira(db, req.params.id)); }
   catch (erro) { res.status(500).json({ erro: 'Não foi possível consultar os créditos.' }); }
+});
+
+router.post('/:id/saldo', async (req, res) => {
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await require('../utils/saldoCliente').depositar(client, req.params.id, req.body, req.usuario.usuario);
+    const resultado = await carteira(client, req.params.id);
+    await client.query('COMMIT');
+    res.status(201).json(resultado);
+  } catch (erro) {
+    if (client) await client.query('ROLLBACK');
+    res.status(erro.status || 500).json({ erro: erro.status ? erro.message : 'Não foi possível adicionar saldo. Consulte o histórico antes de tentar novamente.' });
+  } finally { client?.release(); }
 });
 
 router.post('/:id/creditos', async (req, res) => {
@@ -947,9 +963,10 @@ router.delete('/:id/definitivo', async (req, res) => {
 
     await client.query('BEGIN');
     await client.query('SELECT id FROM clientes WHERE id = $1 FOR UPDATE', [req.params.id]);
-    if ((await carteira(client, req.params.id, false)).saldo > 0) {
+    const saldos = await carteira(client, req.params.id, false);
+    if (Number(saldos.saldo) > 0 || Number(saldos.saldo_reais) > 0) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ erro: 'Este cliente possui créditos de Fonada. Restaure ou mescle o cadastro para preservar o saldo antes de excluir definitivamente.' });
+      return res.status(409).json({ erro: 'Este cliente possui saldo antecipado ou fichas de Fonada. Restaure ou mescle o cadastro para preservar o saldo antes de excluir definitivamente.' });
     }
     await client.query('DELETE FROM fonadas WHERE cliente_id = $1', [req.params.id]);
     await client.query('DELETE FROM ao_vivo WHERE cliente_id = $1', [req.params.id]);
@@ -1018,6 +1035,7 @@ router.post('/:id/mesclar', async (req, res) => {
         [...camposFinais.map((campo) => dadosFinais[campo] || null), destinoId]
       );
     }
+    await client.query('UPDATE saldo_cliente SET cliente_id = $1 WHERE cliente_id = $2', [destinoId, origemId]);
     await client.query('UPDATE creditos_fonada SET cliente_id = $1 WHERE cliente_id = $2', [destinoId, origemId]);
     await client.query('UPDATE fonadas SET cliente_id = $1, versao = versao + 1 WHERE cliente_id = $2', [destinoId, origemId]);
     await client.query('UPDATE ao_vivo SET cliente_id = $1, versao = versao + 1 WHERE cliente_id = $2', [destinoId, origemId]);

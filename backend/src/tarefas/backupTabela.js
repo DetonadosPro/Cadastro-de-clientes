@@ -3,7 +3,7 @@ const { pipeline } = require('node:stream/promises');
 const { createGzip } = require('node:zlib');
 
 const TABELAS_BACKUP = [
-  'usuarios', 'clientes', 'fonadas', 'ao_vivo', 'creditos_fonada',
+  'usuarios', 'clientes', 'fonadas', 'ao_vivo', 'creditos_fonada', 'saldo_cliente',
   'tentativas_contato', 'tentativas_prazo_ao_vivo', 'lembretes',
   'recall_registros', 'duplicatas_descartadas', 'contadores_os', 'configuracoes_sistema',
 ];

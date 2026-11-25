@@ -409,7 +409,7 @@ router.get('/recebimentos', async (req, res) => {
       const limites = limitesConsulta(inicio, fim, periodoAnterior);
       const fonadasResultado = await db.query(`
         SELECT id, rota, tipo_registro, valor, periodo, data_pagamento, pagou, nome_comprador, senha_os
-        FROM financeiro_fonada
+        FROM recebimentos_fonada
         WHERE excluido_em IS NULL AND pagou = 'SIM' AND data_pagamento IS NOT NULL
           AND ${chaveDataSql('data_pagamento')} BETWEEN $1 AND $2
       `, limites);

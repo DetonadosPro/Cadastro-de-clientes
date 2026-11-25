@@ -33,3 +33,19 @@
 .fonada-creditos select { width: auto; }
 .cr-carteira { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; margin-top: 12px; border: 1px solid #b8dfcf; border-radius: 9px; background: #f0faf4; color: #245947; text-align: left; font-size: 12px; }
 .cr-carteira small { display: block; margin-top: 3px; font-size: 10px; }
+
+.carteira-fonada.saldo-cliente { background: #f1faf5; border-color: #b8dfcf; border-left: 4px solid #237a58; }
+.saldo-cliente .carteira-topo strong { font-size: 30px; font-variant-numeric: tabular-nums; }
+.saldo-cliente p { margin: 5px 0 0; font-size: 12px; }
+.saldo-pedido { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; padding: 16px 20px; margin-bottom: 16px; border: 1px solid #a9d7c1; border-left: 4px solid #237a58; border-radius: 10px; background: #eef9f3; color: #215b43; }
+.saldo-pedido > div { display: grid; gap: 5px; }
+.saldo-pedido span { font-size: 10px; font-weight: 750; letter-spacing: .04em; }
+.saldo-pedido strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.saldo-pedido label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+.saldo-pedido small { font-size: 12px; }
+.saldo-quitado { color: #216447; font-size: 12px; font-weight: 650; }
+.saldo-rapido strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.carteira-legada { margin-top: 12px; font-size: 12px; }
+
+.saldo-cliente .carteira-topo { flex-wrap: wrap; }
+.saldo-cliente .carteira-validade { font-size: 9px; max-width: 100%; white-space: normal; }
