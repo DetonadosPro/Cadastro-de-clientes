@@ -386,7 +386,7 @@ export default function FormAoVivo() {
     if (!confirm('Tem certeza que deseja excluir este pedido? Essa ação não pode ser desfeita.')) return;
     try {
       await api.aoVivo.apagar(id);
-      if (cliente) navigate(`/clientes/${cliente.id}`);
+      if (cliente) navigate(`/clientes/${cliente.id}`, { state: { returnTo: location.pathname + location.search } });
       else navigate('/ao-vivo');
     } catch (err) {
       setErro(err.message);
@@ -771,7 +771,7 @@ export default function FormAoVivo() {
                 <div className="section-title">
                   <span>Cliente</span>
                   {cliente && (
-                    <button type="button" className="btn-small" onClick={() => navigate(`/clientes/${cliente.id}`)}>
+                    <button type="button" className="btn-small" onClick={() => navigate(`/clientes/${cliente.id}`, { state: { returnTo: location.pathname + location.search } })}>
                       Abrir ficha do cliente
                     </button>
                   )}

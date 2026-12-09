@@ -89,7 +89,7 @@ export default function ImpressaoAoVivo({ pedido }) {
   const pagamento = detalharPagamento(pedido);
   const dataPagamento = pedido.data_pagou || pedido.dataPagamento || '—';
   const valorRecebido = pedido.valor_recebido ?? pedido.valorRecebido ?? pedido.valor;
-  const mensagem2 = juntarTemaEMensagem(pedido.tema2, pedido.msg2);
+  const mensagens = [1, 2, 3, 4].map(numero => ({ numero, texto: juntarTemaEMensagem(pedido[`tema${numero}`], pedido[`msg${numero}`]) })).filter(mensagem => mensagem.numero === 1 || mensagem.texto);
 
   return (
     <div className="impresso-aovivo">
@@ -106,7 +106,7 @@ export default function ImpressaoAoVivo({ pedido }) {
         <Campo label="Horário:" valor={pedido.horario_entrega} largura={24} />
         <Campo label="Brinde:" valor={pedido.brinde} grow={1} />
       </div>
-      <div className="impresso-linha"><Campo label="Para:" valor={pedido.para} grow={1} /></div>
+      <div className="impresso-linha"><Campo label="Para:" classe="impresso-campo-principal" valor={pedido.para} grow={1} /></div>
       <div className="impresso-linha"><Campo label="Endereço:" valor={pedido.endereco} grow={1} /></div>
       <div className="impresso-linha">
         <Campo label="Bairro:" valor={pedido.bairro} grow={0.75} />
@@ -114,16 +114,14 @@ export default function ImpressaoAoVivo({ pedido }) {
       </div>
 
       <div className="impresso-divisor-secao"><span>MENSAGENS</span></div>
-      <div className="impresso-linha"><Campo label="Mensagem 1:" valor={juntarTemaEMensagem(pedido.tema1, pedido.msg1)} largura={40} classe="impresso-campo-mensagem" /></div>
-      {mensagem2 && (
-        <div className="impresso-linha"><Campo label="Mensagem 2:" valor={mensagem2} largura={40} classe="impresso-campo-mensagem" /></div>
-      )}
+      {mensagens.map(mensagem => <div className="impresso-linha impresso-linha-mensagem" key={mensagem.numero}><Campo label={`Mensagem ${mensagem.numero}:`} valor={mensagem.texto} classe="impresso-campo-mensagem impresso-campo-principal" /></div>)}
+      <div className="impresso-divisor-musicas">MÚSICAS</div>
       <div className="impresso-linha"><Campo label="Música 1:" valor={pedido.musicas[0]} largura={70} /></div>
       <div className="impresso-linha"><Campo label="Música 2:" valor={pedido.musicas[1]} largura={70} /></div>
       <div className="impresso-linha"><Campo label="Música 3:" valor={pedido.musicas[2]} largura={70} /></div>
       <div className="impresso-linha"><Campo label="Música 4:" valor={pedido.musicas[3]} largura={70} /></div>
 
-      <div className="impresso-rotulo impresso-rotulo-oferecimento">Oferecimento:</div>
+      <div className="impresso-rotulo impresso-rotulo-oferecimento impresso-rotulo-circulado">Oferecimento:</div>
       <div className="impresso-caixa-dedicatoria">
         <TextoMultilinha
           texto={pedido.oferecimento || ''}

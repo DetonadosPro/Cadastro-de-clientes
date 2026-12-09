@@ -1,3 +1,4 @@
+import { useSmartBack } from '../../hooks/useSmartBack.js';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -11,6 +12,11 @@ import { filtrarHistorico, resumoFicha, dataPedidoNumero } from '../../utils/fic
 import CarteiraFonada from '../../components/CarteiraFonada.jsx';
 import FichaClienteVisao from './FichaClienteVisao.jsx';
 import { numeroWhatsAppBrasil } from '../../utils/telefoneWhatsApp.js';
+
+const CAMPOS_MAIUSCULOS = ['nome', 'endereco', 'numero', 'complemento', 'bairro', 'referencia'];
+function dadosMaiusculos(dados) {
+  return { ...dados, ...Object.fromEntries(CAMPOS_MAIUSCULOS.filter(campo => dados[campo] != null).map(campo => [campo, String(dados[campo]).toLocaleUpperCase('pt-BR')])) };
+}
 
 function valorUtil(valor) {
   const texto = String(valor || '').trim();
@@ -36,6 +42,7 @@ export default function FichaCliente() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const voltarHistorico = useSmartBack('/clientes');
   const [searchParams, setSearchParams] = useSearchParams();
   const { mostrarToast } = useToast();
 
@@ -139,16 +146,16 @@ export default function FichaCliente() {
 
   function iniciarEdicao() {
     const enderecoSeparado = separarEnderecoNumero(cliente.endereco);
-    setDadosEdicao({
+    setDadosEdicao(dadosMaiusculos({
       ...cliente,
       endereco: enderecoSeparado.logradouro,
       numero: enderecoSeparado.numero,
-    });
+    }));
     setEditando(true);
   }
 
   function setEdicao(campo, valor) {
-    setDadosEdicao((d) => ({ ...d, [campo]: valor }));
+    setDadosEdicao((d) => ({ ...d, [campo]: CAMPOS_MAIUSCULOS.includes(campo) ? valor.toLocaleUpperCase('pt-BR') : valor }));
   }
 
   function setEdicaoComMascara(campo, valorBruto, tipoMascara) {
@@ -164,12 +171,12 @@ export default function FichaCliente() {
     }
     setSalvando(true);
     try {
-      const { numero, ...dadosPersistidos } = dadosEdicao;
+      const { numero, ...dadosPersistidos } = dadosMaiusculos(dadosEdicao);
       const atualizado = await api.clientes.atualizar(id, {
         ...dadosPersistidos,
         versao: cliente.versao,
-        nome: dadosEdicao.nome.trim(),
-        endereco: enderecoComNumero(dadosEdicao.endereco, numero),
+        nome: dadosPersistidos.nome.trim(),
+        endereco: enderecoComNumero(dadosPersistidos.endereco, numero),
       });
       setCliente(atualizado);
       setEditando(false);
@@ -235,7 +242,7 @@ export default function FichaCliente() {
       parametros.delete('cliente');
       const rolagem = Number(sessionStorage.getItem(`pombo-scroll:${origem.chave}`) || 0);
       navigate(`/clientes${parametros.size ? `?${parametros}` : ''}`, { state: { restaurarRolagemClientes: rolagem } });
-    } else navigate('/clientes');
+    } else voltarHistorico();
   }
 
   async function excluirCliente() {

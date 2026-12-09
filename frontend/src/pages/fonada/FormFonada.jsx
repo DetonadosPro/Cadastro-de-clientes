@@ -656,7 +656,7 @@ export default function FormFonada() {
     if (!confirm(dados.creditos_usados ? 'Excluir este pedido? O crédito usado neste pedido será devolvido ao saldo.' : 'Tem certeza que deseja excluir este pacote? Essa ação não pode ser desfeita.')) return;
     try {
       await api.fonada.apagar(id);
-      if (cliente) navigate(`/clientes/${cliente.id}`);
+      if (cliente) navigate(`/clientes/${cliente.id}`, { state: { returnTo: location.pathname + location.search } });
       else navigate('/fonada');
     } catch (err) {
       setErro(err.message);
@@ -843,7 +843,7 @@ export default function FormFonada() {
               <div className="section-title titulo-secao-comprador">
                 <span>Cliente</span>
                 {cliente && (
-                  <button type="button" className="btn-small" onClick={() => navigate(`/clientes/${cliente.id}`)}>
+                  <button type="button" className="btn-small" onClick={() => navigate(`/clientes/${cliente.id}`, { state: { returnTo: location.pathname + location.search } })}>
                     Abrir ficha do cliente
                   </button>
                 )}

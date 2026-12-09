@@ -5007,3 +5007,26 @@ input[type="password"] {
   .aviso-nova-versao,
   .aviso-conexao-icone i { animation: none; }
 }
+
+/* Destaques de leitura que permanecem visíveis na impressão monocromática. */
+.impresso-aovivo .impresso-campo-principal > .impresso-rotulo,
+.impresso-aovivo .impresso-rotulo-circulado {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 9px;
+  border: 2px solid #223b58;
+  border-radius: 48% 52% 45% 55% / 53% 45% 55% 47%;
+  color: #172b43;
+  font-weight: 850;
+  line-height: 1.25;
+}
+.impresso-aovivo .impresso-campo-principal > .impresso-campo { font-weight: 750; }
+.impresso-aovivo .impresso-divisor-musicas {
+  border-top: 1px dashed #7f8b98;
+  padding-top: 2mm;
+  margin-top: 1mm;
+  font: 700 10px Inter, Arial, sans-serif;
+  letter-spacing: .12em;
+  color: #445266;
+}
+.impresso-aovivo .impresso-rotulo-oferecimento { margin: 1mm 0 0; }
