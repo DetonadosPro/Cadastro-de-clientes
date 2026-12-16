@@ -59,3 +59,12 @@ test('impressão Ao Vivo destaca rótulos e separa mensagens das músicas',async
   await page.pdf({path:'test-results/impressao-destaques.pdf',format:'A4',printBackground:true});
 });
 
+
+test('Recall restaura seleção de uma relação cuja chave foi consolidada',async({page})=>{
+  await preparar(page);
+  const item=(nome,chave)=>({relacaoChave:chave,clienteId:1,clienteNome:nome,aniversariante:'ANA',telefone:'34999991111',historico:[],quantidade:2,mensagensEmHaver:[],ultimoPedido:{pedidoId:7,os:'700',mensagem:1,data:'17/12/25',tema:'ANIVERSÁRIO'}});
+  await page.route('**/api/recall/fila?*',route=>route.fulfill({json:{porDiaMensagem:[item('JOANA','primeira'),{...item('MARIA','NOME:MARIA|PARA:ANA'),chavesAnteriores:['ID:1|PARA:ANA']}],porAniversario:[]}}));
+  await page.goto('/recall?data=2026-12-17&relacao=ID%3A1%7CPARA%3AANA');
+  await expect(page.locator('.recall-linha.selecionada')).toContainText('MARIA');
+  await expect(page).toHaveURL(/relacao=NOME%3AMARIA%7CPARA%3AANA/);
+});

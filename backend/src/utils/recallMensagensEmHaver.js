@@ -1,7 +1,7 @@
 const { situacaoSegundaMensagem } = require('./mensagemEmHaver');
 
 async function anexarMensagensEmHaver(grupos, consultar, referencia) {
-  const ids = [...new Set(grupos.map((grupo) => grupo.clienteId).filter(Boolean))];
+  const ids = [...new Set(grupos.flatMap(grupo => grupo.clienteIds || [grupo.clienteId]).filter(Boolean))];
   const porCliente = new Map();
   if (ids.length) {
     const resultado = await consultar(`SELECT f.id, f.cliente_id, f.senha_os, f.valor, f.creditos_usados,
@@ -15,11 +15,11 @@ async function anexarMensagensEmHaver(grupos, consultar, referencia) {
       const situacao = situacaoSegundaMensagem(pedido, referencia);
       if (!situacao.disponivel) continue;
       if (!porCliente.has(pedido.cliente_id)) porCliente.set(pedido.cliente_id, []);
-      porCliente.get(pedido.cliente_id).push({ pedidoId: pedido.id, os: pedido.senha_os, dataExpiracao: situacao.dataExpiracao, ...(situacao.semValidade ? { semValidade: true } : {}) });
+      porCliente.get(pedido.cliente_id).push({ clienteId: pedido.cliente_id, pedidoId: pedido.id, os: pedido.senha_os, dataExpiracao: situacao.dataExpiracao, ...(situacao.semValidade ? { semValidade: true } : {}) });
     }
   }
   return grupos.map((grupo) => ({ ...grupo,
-    mensagensEmHaver: grupo.clienteId ? (porCliente.get(grupo.clienteId) || []) : null,
+    mensagensEmHaver: (grupo.clienteIds || [grupo.clienteId]).some(Boolean) ? (grupo.clienteIds || [grupo.clienteId]).flatMap(id => porCliente.get(id) || []).map(({ clienteId, ...pedido }) => (grupo.clienteIds?.length > 1 ? { ...pedido, clienteId } : pedido)) : null,
   }));
 }
 

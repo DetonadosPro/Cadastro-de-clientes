@@ -3,7 +3,7 @@ const { dataCurtaValida } = require('./validarDataCurta');
 
 // Consulta única por fila, sempre pela ficha do contato (não do homenageado).
 async function anexarFinanceiroRecall(grupos, consultar) {
-  const ids = [...new Set(grupos.map(g => g.clienteId).filter(Boolean))];
+  const ids = [...new Set(grupos.flatMap(g => g.clienteIds || [g.clienteId]).filter(Boolean))];
   const porCliente = new Map(ids.map(id => [String(id), []]));
   if (ids.length) {
     const resultado = await consultar(String.raw`/* recall_financeiro */
@@ -33,17 +33,18 @@ async function anexarFinanceiroRecall(grupos, consultar) {
       });
     }
   }
-  const resumos = new Map();
-  for (const [id, pedidos] of porCliente) {
+  return grupos.map(g => {
+    const idsGrupo = g.clienteIds || [g.clienteId];
+    const pedidos = [...new Map(idsGrupo.flatMap(id => porCliente.get(String(id)) || []).map(p => [`${p.tipo}:${p.pedidoId}`, p])).values()];
+    if (!idsGrupo.some(Boolean)) return { ...g, financeiro: null };
     pedidos.sort((a, b) => (dataBrParaIso(a.data) || '9999').localeCompare(dataBrParaIso(b.data) || '9999') || a.pedidoId - b.pedidoId);
-    resumos.set(id, {
+    return { ...g, financeiro: {
       valorTotal: pedidos.reduce((centavos, p) => centavos + Math.round(p.valor * 100), 0) / 100,
       quantidadeMensagens: pedidos.reduce((total, p) => total + p.mensagens, 0),
       proximaData: pedidos.find(p => p.data)?.data || null,
       pedidos,
-    });
-  }
-  return grupos.map(g => ({ ...g, financeiro: resumos.get(String(g.clienteId)) || null }));
+    } };
+  });
 }
 
 module.exports = { anexarFinanceiroRecall };

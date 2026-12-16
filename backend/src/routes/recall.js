@@ -1,3 +1,4 @@
+const { consolidarRelacoes } = require('../utils/relacoesRecall');
 const express = require('express');
 const { db } = require('../db/database');
 const { formatarNome, normalizarBusca, sqlBuscaNome, ehTemaAniversario, chavePessoa, nomePessoaValido, dataBrParaIso } = require('../utils/recall');
@@ -11,14 +12,14 @@ const STATUS = new Set(['PENDENTE', 'NAO_ATENDEU', 'RETORNAR', 'SEM_INTERESSE', 
 
 function sqlMensagens(filtro1, filtro2) {
   return `
-    SELECT f.id pedido_id, f.cliente_id, f.senha_os, f.nome_comprador cliente_nome, COALESCE(c.bloqueado,FALSE) cliente_bloqueado,
+    SELECT f.id pedido_id, f.cliente_id, f.senha_os, COALESCE(NULLIF(c.nome,''),f.nome_comprador) cliente_nome, COALESCE(c.bloqueado,FALSE) cliente_bloqueado,
       COALESCE(NULLIF(c.whatsapp,''), NULLIF(c.celular,''), NULLIF(c.fixo,''), NULLIF(f.comprador_whatsapp,''), NULLIF(f.comprador_celular,''), f.comprador_fixo) telefone,
       f.p1_para aniversariante, EXISTS(SELECT 1 FROM clientes d WHERE d.excluido_em IS NULL AND d.bloqueado=TRUE AND LOWER(TRIM(d.nome))=LOWER(TRIM(f.p1_para))) aniversariante_bloqueado,
       f.p1_tema tema, f.p1_mensagem mensagem_texto, f.p1_dia dia_mensagem, 1 numero_mensagem
     FROM fonadas f LEFT JOIN clientes c ON c.id=f.cliente_id
     WHERE f.excluido_em IS NULL AND COALESCE(f.p1_para,'')<>'' AND ${filtro1}
     UNION ALL
-    SELECT f.id, f.cliente_id, f.senha_os, f.nome_comprador, COALESCE(c.bloqueado,FALSE),
+    SELECT f.id, f.cliente_id, f.senha_os, COALESCE(NULLIF(c.nome,''),f.nome_comprador), COALESCE(c.bloqueado,FALSE),
       COALESCE(NULLIF(c.whatsapp,''), NULLIF(c.celular,''), NULLIF(c.fixo,''), NULLIF(f.comprador_whatsapp,''), NULLIF(f.comprador_celular,''), f.comprador_fixo),
       f.p2_para, EXISTS(SELECT 1 FROM clientes d WHERE d.excluido_em IS NULL AND d.bloqueado=TRUE AND LOWER(TRIM(d.nome))=LOWER(TRIM(f.p2_para))),
       f.p2_tema, f.p2_mensagem, f.p2_dia, 2
@@ -51,26 +52,14 @@ function agrupar(linhas, dataLimite = null, exigirTemaAniversario = true) {
     grupo.aniversarianteBloqueado = grupo.aniversarianteBloqueado || Boolean(linha.aniversariante_bloqueado);
     grupo.historico.push({ pedidoId: linha.pedido_id, os: linha.senha_os, mensagem: linha.numero_mensagem, data: linha.dia_mensagem, tema: linha.tema, texto: linha.mensagem_texto });
   }
-  return [...grupos.values()].map((g) => {
+  return consolidarRelacoes([...grupos.values()].map((g) => {
     g.historico.sort((a, b) => String(dataBrParaIso(b.data) || '').localeCompare(String(dataBrParaIso(a.data) || '')) || b.pedidoId - a.pedidoId);
     return { ...g, quantidade: g.historico.length, ultimoPedido: g.historico[0] };
-  });
+  }));
 }
 
 function combinarGrupos(...listas) {
-  const mapa = new Map();
-  for (const grupo of listas.flat()) {
-    if (!mapa.has(grupo.relacaoChave)) {
-      mapa.set(grupo.relacaoChave, { ...grupo, historico: [...grupo.historico] });
-      continue;
-    }
-    const existente = mapa.get(grupo.relacaoChave);
-    existente.historico.push(...grupo.historico);
-    existente.quantidade = existente.historico.length;
-    existente.historico.sort((a, b) => String(dataBrParaIso(b.data) || '').localeCompare(String(dataBrParaIso(a.data) || '')) || b.pedidoId - a.pedidoId);
-    existente.ultimoPedido = existente.historico[0];
-  }
-  return [...mapa.values()];
+  return consolidarRelacoes(listas.flat());
 }
 
 function sqlDestinatariosDoAniversariante(filtroCliente) {
@@ -128,12 +117,16 @@ async function vincularClientesPorTelefone(linhas) {
 
 async function anexarStatus(grupos, dataReferencia) {
   if (!grupos.length) return grupos;
-  const chaves = grupos.map((g) => g.relacaoChave);
+  const chaves = [...new Set(grupos.flatMap(g => [g.relacaoChave, ...(g.chavesAnteriores || [])]))];
   const atual = await db.query('SELECT * FROM recall_registros WHERE data_referencia=$1 AND relacao_chave=ANY($2)', [dataReferencia, chaves]);
   const anteriores = await db.query(`SELECT DISTINCT ON (relacao_chave) * FROM recall_registros WHERE data_referencia<$1 AND relacao_chave=ANY($2) ORDER BY relacao_chave,data_referencia DESC,atualizado_em DESC`, [dataReferencia, chaves]);
   const porChave = new Map(atual.rows.map((r) => [r.relacao_chave, r]));
   const previas = new Map(anteriores.rows.map((r) => [r.relacao_chave, r]));
-  return grupos.map((g) => ({ ...g, registro: porChave.get(g.relacaoChave) || null, ultimoRecall: previas.get(g.relacaoChave) || null }));
+  function registroMaisRecente(grupo, mapa) {
+    return [grupo.relacaoChave, ...(grupo.chavesAnteriores || [])].map(chave => mapa.get(chave)).filter(Boolean)
+      .sort((a, b) => String(b.data_referencia || '').localeCompare(String(a.data_referencia || '')) || new Date(b.atualizado_em || 0) - new Date(a.atualizado_em || 0) || Number(b.id || 0) - Number(a.id || 0))[0] || null;
+  }
+  return grupos.map(g => ({ ...g, registro: registroMaisRecente(g, porChave), ultimoRecall: registroMaisRecente(g, previas) }));
 }
 
 router.get('/ao-vivo/fila', async (req, res) => {
@@ -151,7 +144,7 @@ router.get('/ao-vivo/fila', async (req, res) => {
     let itens = await anexarStatus(agruparAoVivo(linhas, data), data);
     const gruposAniversario = agruparAoVivoAniversario(resultado.rows, data);
     const contatos = await vincularClientesPorTelefone(gruposAniversario.map(g=>({...g,cliente_nome:g.clienteNome,telefone:g.telefone})));
-    let porAniversario = await anexarStatus(contatos.map(g=>({...g,clienteId:g.cliente_id||null,clienteBloqueado:Boolean(g.cliente_bloqueado)})),data);
+    let porAniversario = await anexarStatus(contatos.map(g=>({...g,clienteId:g.cliente_id||null,clienteIds:g.cliente_id?[g.cliente_id]:[],clienteBloqueado:Boolean(g.cliente_bloqueado)})),data);
     const comFinanceiro = await anexarFinanceiroRecall([...itens, ...porAniversario], (sql, valores) => db.query(sql, valores));
     porAniversario = comFinanceiro.slice(itens.length);
     itens = comFinanceiro.slice(0, itens.length);

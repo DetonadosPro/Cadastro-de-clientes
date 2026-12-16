@@ -42,7 +42,7 @@ function RecallFonada() {
   const listaRef=useRef(null);
 
   function listaDoModo(resposta=dados, modo=modoFila){const lista=modo==='ANIVERSARIO'?(resposta?.porAniversario||[]):(resposta?.porDiaMensagem||[]);return lista.filter(i=>nomePessoaValido(i.clienteNome)&&nomePessoaValido(i.aniversariante));}
-  async function carregarFila(dataAlvo=data, relacaoAlvo=null, modoAlvo=modoFila) { setCarregando(true); setErro(''); try { const r=await api.recall.fila(dataAlvo); const lista=listaDoModo(r,modoAlvo); setDados(r); setSelecionado((atual)=>lista.find(i=>i.relacaoChave===(relacaoAlvo||atual?.relacaoChave))||lista[0]||null); } catch(e){setDados(null);setSelecionado(null);setErro(e.message||'Não foi possível montar a fila.');} finally{setCarregando(false);} }
+  async function carregarFila(dataAlvo=data, relacaoAlvo=null, modoAlvo=modoFila) { setCarregando(true); setErro(''); try { const r=await api.recall.fila(dataAlvo); const lista=listaDoModo(r,modoAlvo); setDados(r); setSelecionado((atual)=>lista.find(i=>i.relacaoChave===(relacaoAlvo||atual?.relacaoChave)||i.chavesAnteriores?.includes(relacaoAlvo||atual?.relacaoChave))||lista[0]||null); } catch(e){setDados(null);setSelecionado(null);setErro(e.message||'Não foi possível montar a fila.');} finally{setCarregando(false);} }
   useEffect(()=>{ carregarFila(data,params.get('relacao')||null,modoFila); },[data]);
   useAtualizacaoTempoReal(['recall', 'cobranca'], () => carregarFila());
   useEffect(()=>{ setParams((p)=>{ const n=new URLSearchParams(p); n.set('aba','fila'); n.set('data',data); n.set('modo',modoFila==='ANIVERSARIO'?'aniversario':'dia-mensagem'); if(selecionado?.relacaoChave)n.set('relacao',selecionado.relacaoChave);else if(dados)n.delete('relacao'); if(buscaNome)n.set('busca',buscaNome);else n.delete('busca'); return n; },{replace:true}); },[data,modoFila,selecionado?.relacaoChave,buscaNome]);
@@ -60,7 +60,7 @@ function RecallFonada() {
       if(invertido&&pedido.cliente_id)cadastro=(await api.clientes.buscarCadastro(pedido.cliente_id)).cliente;
       const recallDadosMensagem=dadosMensagemRecall(pedido,selecionado.ultimoPedido.mensagem,modoOrigem,cadastro);
       const mensagemEmHaver=mensagemEmHaverPrioritaria(selecionado.mensagensEmHaver);
-      const q=new URLSearchParams({clienteId:String(selecionado.clienteId),recallPara:selecionado.aniversariante,recallData:data,recallRelacao:selecionado.relacaoChave});
+      const q=new URLSearchParams({clienteId:String(mensagemEmHaver?.clienteId || selecionado.clienteId),recallPara:selecionado.aniversariante,recallData:data,recallRelacao:selecionado.relacaoChave});
       const destino=mensagemEmHaver?`/fonada/${mensagemEmHaver.pedidoId}`:'/fonada/novo';
       navigate(`${destino}?${q}`,{state:{returnTo:urlRetornoFila(),recallDadosMensagem,recallMensagemEmHaver:!!mensagemEmHaver}});
     } catch(e) { mostrarToast(e.message||'Não foi possível preparar o pedido.','erro'); }

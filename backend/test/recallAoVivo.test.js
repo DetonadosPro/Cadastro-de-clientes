@@ -35,7 +35,7 @@ test('agrupa comprador e homenageado, usa telefone do comprador e ordena anos an
 });
 
 test('não mistura compradores, destinatários ou comemorações e considera os quatro temas', () => {
-  const itens = agruparAoVivo([base, { ...base, id: 2, cliente_id: 8 }, { ...base, id: 3, para: 'ANA' }, { ...base, id: 4, tema_2: 'ANIV CASAMENTO' }, { ...base, id: 5, tema_1: '', tema_4: 'ANIV CASAMENTO' }], '2026-10-05');
+  const itens = agruparAoVivo([base, { ...base, id: 2, cliente_id: 8, cliente_nome: 'OUTRO COMPRADOR' }, { ...base, id: 3, para: 'ANA' }, { ...base, id: 4, tema_2: 'ANIV CASAMENTO' }, { ...base, id: 5, tema_1: '', tema_4: 'ANIV CASAMENTO' }], '2026-10-05');
   assert.equal(itens.length, 4);
   const casamento = itens.find((i) => i.ocasiao === 'CASAMENTO'); assert.equal(casamento.quantidade, 2);
 });

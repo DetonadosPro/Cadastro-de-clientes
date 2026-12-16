@@ -38,7 +38,7 @@ export default function RecallAoVivo() {
   useAtualizacaoTempoReal(['recall', 'cobranca'], carregar);
   const candidatos = busca.trim() ? [...itens,...(modo==='ANIVERSARIO'?filas.porDiaMensagem:filas.porAniversario)] : itens;
   const filtrados = candidatos.filter((i) => normalizar(`${i.clienteNome} ${i.aniversariante} ${i.ultimoPedido.tema} ${i.ultimoPedido.os}`).includes(normalizar(busca).trim()));
-  const selecionado = filtrados.find((i) => i.relacaoChave === chave) || filtrados[0];
+  const selecionado = filtrados.find((i) => (i.relacaoChave === chave || i.chavesAnteriores?.includes(chave))) || filtrados[0];
   const indice = filtrados.indexOf(selecionado);
   useEffect(() => { setParams((p) => { const n = new URLSearchParams(p); n.set('sistema', 'AOVIVO'); n.set('modo',modo==='ANIVERSARIO'?'aniversario':'dia-mensagem'); n.set('data', data); if (busca) n.set('busca', busca); else n.delete('busca'); if (selecionado) n.set('relacao', selecionado.relacaoChave); else n.delete('relacao'); return n; }, { replace: true }); }, [data, modo, busca, selecionado?.relacaoChave]);
   const retorno = `/recall?${new URLSearchParams({ sistema: 'AOVIVO', data, busca, modo:modo==='ANIVERSARIO'?'aniversario':'dia-mensagem', ...(selecionado ? { relacao: selecionado.relacaoChave } : {}) })}`;
