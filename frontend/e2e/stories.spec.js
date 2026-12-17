@@ -4,15 +4,12 @@ import {fileURLToPath} from 'node:url';
 async function preparar(page) {
   await page.addInitScript(()=>{localStorage.setItem('pombo_token','qa');localStorage.setItem('pombo_usuario','QA');});
   const painel={config:{ativo:false,inicio:'',fim:'',horarios:['09:00','12:00','16:00','19:00'],redes:['INSTAGRAM','FACEBOOK'],versao:1},conta:null,opcoes:[],aplicativoConfigurado:false,callback:'https://exemplo.com/api/stories/meta/callback',artes:[],publicacoes:[]};
-  const escritas=[];let expirada=false;
+  const escritas=[];
   await page.route('**/api/**',async route=>{
     const req=route.request(),url=new URL(req.url());
-    if(url.pathname==='/api/stories/sessao') {
-      const dados=req.postDataJSON();escritas.push({rota:url.pathname,dados});
-      return route.fulfill(dados.senha==='mestra-teste'?{json:{sessao:'sessao-privada'}}:{status:403,json:{erro:'Senha mestra incorreta.'}});
-    }
     if(url.pathname.startsWith('/api/stories')) {
-      if(expirada||req.headers()['x-stories-session']!=='sessao-privada')return route.fulfill({status:403,json:{erro:'Informe a senha mestra novamente.',sessaoExpirada:true}});
+      expect(req.headers()['x-stories-session']).toBeUndefined();
+      expect(req.headers().authorization).toBe('Bearer qa');
       if(req.method()==='GET')return route.fulfill({json:painel});
       const dados=req.method()==='DELETE'?null:req.postDataJSON();escritas.push({rota:url.pathname,dados});
       if(url.pathname==='/api/stories/aplicativo'){painel.aplicativoConfigurado=true;painel.tipoAplicativo=dados.tipo;}
@@ -30,26 +27,21 @@ async function preparar(page) {
     return route.fulfill({json:{fonada:[],aoVivo:[],lembretes:[],contagens:[]}});
   });
   await page.goto('/stories');
-  return {painel,escritas,expirar:()=>{expirada=true;}};
+  return {painel,escritas};
 }
 async function entrar(page) {
-  await page.getByLabel('Senha mestra',{exact:true}).fill('mestra-teste');
-  await page.getByRole('button',{name:'Liberar acesso'}).click();
   await expect(page.getByRole('heading',{name:'Artes da biblioteca'})).toBeVisible();
 }
-test('senha mestra protege cada acesso e expiração remove os dados da tela',async({page})=>{
-  const estado=await preparar(page);
-  await expect(page.getByRole('heading',{name:'Artes da biblioteca'})).toHaveCount(0);
-  await page.getByLabel('Senha mestra',{exact:true}).fill('errada');
-  await page.getByRole('button',{name:'Liberar acesso'}).click();
-  await expect(page.getByText('Senha mestra incorreta.',{exact:true})).toBeVisible();
-  await entrar(page);
+
+test('abre diretamente com login normal, sem pedir senha mestra',async({page})=>{
+  const estado=await preparar(page); await entrar(page);
+  await expect(page.getByLabel('Senha mestra',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Encerrar acesso'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Ativar publicações'})).toBeDisabled();
-  expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toMatch(/mestra-teste|sessao-privada/);
-  estado.expirar();await page.getByRole('button',{name:'Atualizar',exact:true}).click();
-  await expect(page.getByLabel('Senha mestra',{exact:true})).toHaveValue('');
-  await expect(page.getByRole('heading',{name:'Artes da biblioteca'})).toHaveCount(0);
+  await page.reload(); await entrar(page);
+  expect(estado.escritas.some(e=>e.rota==='/api/stories/sessao')).toBe(false);
 });
+
 test('prepara contas, envia artes, salva a programação e permite ativar e pausar',async({page})=>{
   const estado=await preparar(page);await entrar(page);
   await page.getByLabel('Tipo de conexão').selectOption('FACEBOOK');
@@ -81,9 +73,7 @@ test('prepara contas, envia artes, salva a programação e permite ativar e paus
   await page.screenshot({path:'test-results/stories-agendador-mobile.png',fullPage:true});
   await page.getByRole('button',{name:'Pausar publicações'}).click();
   await expect(page.getByLabel('Situação do agendador')).toContainText('Pausada');
-  await page.getByRole('button',{name:'Encerrar acesso'}).click();
-  await expect(page.getByLabel('Senha mestra',{exact:true})).toHaveValue('');
-  await page.reload();await expect(page.getByLabel('Senha mestra',{exact:true})).toBeVisible();
+  await page.reload(); await entrar(page);
 });
 
 test('conexão direta escolhe Instagram e impede selecionar publicação em Página',async({page})=>{

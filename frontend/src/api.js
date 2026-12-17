@@ -123,15 +123,14 @@ async function chamarComSenhaMestra(caminho, senhaMestra, opcoes = {}) {
   return dados;
 }
 
-function chamarStories(sessao, caminho = '', metodo = 'GET', dados) {
-  return chamar(`/stories${caminho}`, { method: metodo, headers: { 'x-stories-session': sessao },
+function chamarStories(caminho = '', metodo = 'GET', dados) {
+  return chamar(`/stories${caminho}`, { method: metodo,
     ...(dados === undefined ? {} : { body: JSON.stringify(dados) }) });
 }
 
 export const api = {
   stories: {
-    abrir: senha => chamar('/stories/sessao', { method: 'POST', body: JSON.stringify({ senha }) }),
-    painel: sessao => chamarStories(sessao),
+    painel: () => chamarStories(),
     executar: chamarStories,
   },
   configuracoes: {

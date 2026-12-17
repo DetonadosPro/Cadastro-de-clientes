@@ -18,8 +18,6 @@ function programacaoInicial(config) {
 
 export default function Stories() {
   const [params] = useSearchParams();
-  const [senha, setSenha] = useState('');
-  const [sessao, setSessao] = useState('');
   const [dados, setDados] = useState(null);
   const [formulario, setFormulario] = useState(null);
   const [erro, setErro] = useState('');
@@ -35,39 +33,26 @@ export default function Stories() {
   const ocupado = useRef(false);
   const uploadRef = useRef(null);
 
-  function encerrar() { setSessao(''); setDados(null); setFormulario(null); setSenha(''); setAppSecret(''); setConflito(false); }
-  function tratarErro(falha) {
-    if (falha.sessaoExpirada) encerrar();
-    setErro(falha.message);
-  }
-  async function carregar(token, atualizarFormulario = false) {
-    const painel = await api.stories.painel(token);
+  function tratarErro(falha) { setErro(falha.message); }
+  async function carregar(atualizarFormulario = false) {
+    const painel = await api.stories.painel();
     setDados(painel);
     if (atualizarFormulario) setFormulario(programacaoInicial(painel.config));
   }
   useEffect(() => {
-    if (!sessao) return;
-    carregar(sessao, true).catch(tratarErro);
+    carregar(true).catch(tratarErro);
     const intervalo = setInterval(() => {
-      if (document.visibilityState === 'visible' && !ocupado.current) carregar(sessao).catch(tratarErro);
+      if (document.visibilityState === 'visible' && !ocupado.current) carregar().catch(tratarErro);
     }, 60000);
     return () => clearInterval(intervalo);
-  }, [sessao]);
+  }, []);
 
-  async function liberar(evento) {
-    evento.preventDefault();
-    if (ocupado.current) return;
-    ocupado.current = true; setOcupacao('senha'); setErro('');
-    try { setSessao((await api.stories.abrir(senha)).sessao); }
-    catch (falha) { tratarErro(falha); }
-    finally { setSenha(''); setOcupacao(''); ocupado.current = false; }
-  }
   async function executar(caminho, metodo, corpo, mensagem, atualizarFormulario = false) {
     if (ocupado.current) return;
     ocupado.current = true; setOcupacao(caminho); setErro(''); setAviso('');
     try {
-      const resposta = await api.stories.executar(sessao, caminho, metodo, corpo);
-      await carregar(sessao, atualizarFormulario);
+      const resposta = await api.stories.executar(caminho, metodo, corpo);
+      await carregar(atualizarFormulario);
       setAviso(mensagem);
       if (atualizarFormulario) setConflito(false);
       return resposta;
@@ -88,7 +73,7 @@ export default function Stories() {
         setOcupacao(`Enviando ${indice + 1} de ${arquivos.length}…`);
         const imagem = await prepararArteStories(arquivo);
         try {
-          await api.stories.executar(sessao, '/artes', 'POST', { id: crypto.randomUUID(), nome: arquivo.name.slice(0, 120), imagem });
+          await api.stories.executar('/artes', 'POST', { id: crypto.randomUUID(), nome: arquivo.name.slice(0, 120), imagem });
           enviados++;
         } catch (falha) {
           if (falha.status !== 409 || !falha.message.includes('já está na biblioteca')) throw falha;
@@ -97,7 +82,7 @@ export default function Stories() {
       setAviso(enviados ? `${enviados} arte(s) adicionada(s). Confira a programação antes de ativar.` : 'As artes já estavam na biblioteca.');
     } catch (falha) { tratarErro(falha); }
     finally {
-      await carregar(sessao).catch(tratarErro);
+      await carregar().catch(tratarErro);
       setOcupacao(''); ocupado.current = false;
       if (uploadRef.current) uploadRef.current.value = '';
     }
@@ -117,18 +102,12 @@ export default function Stories() {
   return <div className="admin-workspace stories-workspace">
     <header className="admin-header">
       <div><h1>Stories do Pombo-Correio</h1><p>Suas artes publicadas automaticamente no Instagram ou nos stories de uma Página do Facebook.</p></div>
-      {sessao && <button className="btn secundario" disabled={bloqueado} onClick={encerrar}>Encerrar acesso</button>}
     </header>
     {erro && <AvisoInline titulo="Confira os stories">{erro}</AvisoInline>}
     {aviso && <p className="stories-aviso" role="status">{aviso}</p>}
-    {!sessao ? <section className="admin-card stories-acesso">
-      <h2>Acesso com senha mestra</h2>
-      <p>{acessoRecebido ? 'Autorização da Meta recebida. Entre para escolher a conta e conferir as redes.' : erroConexao ? 'A autorização da Meta não foi concluída. Entre para conferir a configuração e tentar novamente.' : 'Gerencie as artes, as contas conectadas e os horários de publicação.'}</p>
-      <form className="acesso-form" onSubmit={liberar}>
-        <CampoSenha id="stories-senha-mestra" label="Senha mestra" value={senha} onChange={evento => setSenha(evento.target.value)} disabled={bloqueado} autoComplete="off" autoFocus />
-        <button className="btn" disabled={bloqueado || !senha}>{bloqueado ? 'Verificando…' : 'Liberar acesso'}</button>
-      </form>
-    </section> : !dados || !formulario ? <><EstadoCarregando rotulo="Abrindo o agendador…" /><button className="btn secundario" onClick={() => carregar(sessao, true).catch(tratarErro)}>Tentar novamente</button></> : <>
+    {acessoRecebido && <p className="stories-aviso" role="status">Autorização da Meta recebida. Escolha a conta e confira a programação.</p>}
+    {erroConexao && <AvisoInline titulo="Conexão não concluída">Confira a configuração da Meta e tente conectar novamente.</AvisoInline>}
+    {!dados || !formulario ? <><EstadoCarregando rotulo="Abrindo o agendador…" /><button className="btn secundario" onClick={() => carregar(true).catch(tratarErro)}>Tentar novamente</button></> : <>
       <section className={`stories-resumo ${dados.config.ativo ? 'ativo' : ''}`} aria-label="Situação do agendador">
         <div><span>Publicação automática</span><strong>{dados.config.ativo ? 'Ativada' : 'Pausada'}</strong><small>{dados.config.ativo ? `Até ${dados.config.fim.split('-').reverse().join('/')} · horário de Brasília` : 'Ative depois de conferir as artes, as contas e os horários.'}</small></div>
         <div><span>Biblioteca</span><strong>{dados.artes.filter(a => a.ativo).length} artes ativas</strong><small>{(dados.artes.reduce((total, a) => total + Number(a.bytes || 0), 0) / 1048576).toFixed(1)} MB de 12 MB · até 1 MB por arte</small></div>
@@ -172,7 +151,7 @@ export default function Stories() {
           </section>
           <form className="admin-card stories-programacao" onSubmit={salvarProgramacao}>
             <h2>Programação</h2>
-            {conflito && <AvisoInline titulo="A programação mudou em outra tela"><p>Carregar a versão atual substitui os ajustes deste formulário.</p><button type="button" className="btn secundario" onClick={() => carregar(sessao, true).then(() => setConflito(false)).catch(tratarErro)}>Carregar programação atual</button></AvisoInline>}
+            {conflito && <AvisoInline titulo="A programação mudou em outra tela"><p>Carregar a versão atual substitui os ajustes deste formulário.</p><button type="button" className="btn secundario" onClick={() => carregar(true).then(() => setConflito(false)).catch(tratarErro)}>Carregar programação atual</button></AvisoInline>}
             <div className="stories-periodo"><label>Início<input type="date" disabled={bloqueado} required value={formulario.inicio} onChange={e => alterar('inicio', e.target.value)} /></label><label>Até<input type="date" disabled={bloqueado} required min={formulario.inicio} value={formulario.fim} onChange={e => alterar('fim', e.target.value)} /></label></div>
             <fieldset><legend>Publicar em</legend>{['INSTAGRAM', 'FACEBOOK'].map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado || rede === 'FACEBOOK' && dados.conta?.tipo === 'INSTAGRAM'} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</label>)}</fieldset>
             <fieldset><legend>Horários de Brasília</legend><div className="stories-horarios">{formulario.horarios.map((horario, i) => <div key={i}><input type="time" disabled={bloqueado} required aria-label={`Horário ${i + 1}`} value={horario} onChange={e => alterar('horarios', formulario.horarios.map((h, j) => j === i ? e.target.value : h))} /><button type="button" disabled={bloqueado} aria-label={`Remover horário ${i + 1}`} onClick={() => alterar('horarios', formulario.horarios.filter((_, j) => j !== i))}>×</button></div>)}</div><button className="stories-remover" type="button" disabled={formulario.horarios.length >= 12} onClick={() => alterar('horarios', [...formulario.horarios, ''])}>+ Adicionar horário</button></fieldset>
@@ -182,7 +161,7 @@ export default function Stories() {
         </aside>
       </div>
       <section className="admin-card stories-fila">
-        <div className="stories-secao-topo"><h2>Publicações</h2><button className="btn secundario" disabled={bloqueado} onClick={() => carregar(sessao).catch(tratarErro)}>Atualizar</button></div>
+        <div className="stories-secao-topo"><h2>Publicações</h2><button className="btn secundario" disabled={bloqueado} onClick={() => carregar().catch(tratarErro)}>Atualizar</button></div>
         <div className="stories-abas" role="tablist" aria-label="Publicações de stories"><button role="tab" aria-selected={!historico} onClick={() => { setHistorico(false); setLimiteLinhas(25); }}>Próximos horários</button><button role="tab" aria-selected={historico} onClick={() => { setHistorico(true); setLimiteLinhas(25); }}>Histórico</button></div>
         {!publicacoes.length ? <p className="stories-vazio">{historico ? 'As tentativas de publicação aparecerão aqui.' : 'Salve a programação para ver os próximos horários.'}</p> : <><div className="stories-tabela"><table><thead><tr><th>Horário</th><th>Arte</th><th>Rede</th><th>Situação</th></tr></thead><tbody>{publicacoes.slice(0, limiteLinhas).map(p => <tr key={p.id}>
           <td>{formatoData(p.agendado_em)}</td><td>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}

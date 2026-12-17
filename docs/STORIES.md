@@ -6,7 +6,7 @@ A área **Agendar stories** usa o servidor e o PostgreSQL existentes. Publica im
 
 ### Instagram direto, sem Página do Facebook
 
-Na área protegida, escolha **Instagram direto · sem Página**. Use o **ID do app do Instagram** e a **chave secreta do app do Instagram**, disponíveis em **API do Instagram → Configuração da API com login do Instagram** no painel da Meta. As credenciais gerais do aplicativo Facebook não são intercambiáveis com estas.
+Na área Agendar stories, escolha **Instagram direto · sem Página**. Use o **ID do app do Instagram** e a **chave secreta do app do Instagram**, disponíveis em **API do Instagram → Configuração da API com login do Instagram** no painel da Meta. As credenciais gerais do aplicativo Facebook não são intercambiáveis com estas.
 
 Cadastre a mesma URL de retorno abaixo nas configurações de login da empresa no Instagram e habilite `instagram_business_basic` e `instagram_business_content_publish`. Para acesso padrão, adicione a conta administrada ao aplicativo na Meta. Clique em **Conectar com Instagram**, autorize e confirme **Usar este Instagram** ao voltar. O servidor verifica que a conta é empresarial antes de aceitá-la para Stories.
 
@@ -16,12 +16,12 @@ Selecionar uma conta direta pausa a agenda, cancela preparações antigas e rest
 
 ### Página do Facebook e Instagram vinculado
 
-1. Entre na área com o login normal e a senha mestra do Pombo-Correio.
+1. Entre na área com o login normal do Pombo-Correio; não há exigência de senha mestra.
 2. Em **Preparar conexão com a Meta**, abra o painel de aplicativos da Meta com a conta que administra a Página.
 3. Prepare um aplicativo com Facebook Login e acesso à publicação na Página e no Instagram empresarial vinculado. A Meta pode exigir configuração de negócio, revisão e verificação conforme o acesso solicitado pelo aplicativo.
 4. Cadastre exatamente a URL de retorno mostrada na tela. Em produção, ela é `https://cadastro-de-clientes-production.up.railway.app/api/stories/meta/callback`.
 5. Digite o ID e a chave secreta nos campos da área protegida. Não envie a chave em mensagens. Ela é cifrada no banco e não é devolvida ao navegador.
-6. Clique em **Conectar com Facebook**, autorize as Páginas desejadas e, ao voltar, informe a senha mestra e selecione **Usar esta Página**.
+6. Clique em **Conectar com Facebook**, autorize as Páginas desejadas e, ao voltar, selecione **Usar esta Página**.
 7. Envie as artes, confira o período, os horários e as redes, salve a programação pausada e, quando estiver pronta, ative as publicações.
 
 Permissões solicitadas pelo fluxo: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic` e `instagram_content_publish`. A lista de Páginas e seus vínculos com Instagram é obtida da Meta. Apenas Instagram empresarial é habilitado para Stories.
@@ -43,7 +43,7 @@ O aplicativo precisa atender às exigências de privacidade, exclusão de dados,
 
 O esquema é aditivo, nas tabelas `stories_config`, `stories_conexao`, `stories_artes` e `stories_publicacoes`. A inicialização de produção prepara essas tabelas junto da estrutura já existente. Ambientes com verificação de banco em somente leitura devem executar explicitamente `node scripts/migrar-stories.js` a partir de `backend` antes de iniciar o servidor.
 
-As credenciais são cifradas com AES-256-GCM e chave derivada de `JWT_SECRET`. Após trocar esse segredo ou restaurar em ambiente com outro segredo, reconecte as contas. A sessão administrativa dos stories dura 30 minutos, exige login e senha mestra e permanece somente na memória da página.
+As credenciais são cifradas com AES-256-GCM e chave derivada de `JWT_SECRET`. Após trocar esse segredo ou restaurar em ambiente com outro segredo, reconecte as contas. A área usa a autenticação normal do programa, sem segunda senha e sem sessão administrativa separada. As rotas continuam protegidas pelo login, e tokens e chaves da Meta não são devolvidos ao navegador.
 
 O cron executa no mesmo processo existente, a cada minuto. Há trava PostgreSQL entre instâncias e alterações administrativas. Em `NODE_ENV=test`, o cron de publicação não inicia. Os testes chamam o ciclo explicitamente com um cliente Meta simulado.
 

@@ -8,7 +8,6 @@ const { falha, transacaoStories, validarProgramacao, planejar, confirmarIncerto 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const router = express.Router();
 const publico = express.Router();
-const tentativas = new Map();
 const rota = executar => async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try { await executar(req, res); }
@@ -72,29 +71,10 @@ router.use((req, res, next) => {
   next();
 });
 
-router.post('/sessao', rota(async (req, res) => {
-  const senhaConfigurada = process.env.SENHA_MESTRA;
-  if (!senhaConfigurada) throw falha('A senha mestra precisa ser configurada no servidor.', 503);
-  const chave = String(req.usuario.id);
-  const anterior = tentativas.get(chave);
-  if (anterior && anterior.ate > Date.now() && anterior.quantidade >= 5) throw falha('Aguarde 15 minutos antes de tentar novamente.', 429);
-  const senha = typeof req.body.senha === 'string' ? req.body.senha : '';
-  const hash = texto => crypto.createHash('sha256').update(texto).digest();
-  if (!crypto.timingSafeEqual(hash(senha), hash(senhaConfigurada))) {
-    for (const [id, item] of tentativas) if (item.ate < Date.now()) tentativas.delete(id);
-    tentativas.set(chave, { quantidade: anterior?.ate > Date.now() ? anterior.quantidade + 1 : 1, ate: anterior?.ate > Date.now() ? anterior.ate : Date.now() + 900000 });
-    throw falha('Senha mestra incorreta.', 403);
-  }
-  tentativas.delete(chave);
-  res.json({ sessao: jwt.sign({ finalidade: 'stories', usuarioId: req.usuario.id }, segredoStories(), { expiresIn: '30m', algorithm: 'HS256' }) });
-}));
-
+// O login normal continua obrigatório; não há segunda senha para esta área.
 router.use((req, res, next) => {
-  try {
-    const sessao = jwt.verify(req.get('x-stories-session') || '', segredoStories(), { algorithms: ['HS256'] });
-    if (sessao.finalidade !== 'stories' || sessao.usuarioId !== req.usuario.id) throw new Error('Sessão inválida');
-    next();
-  } catch { res.status(403).json({ erro: 'Informe a senha mestra novamente para acessar os stories.', sessaoExpirada: true }); }
+  if (!req.usuario?.id) return res.status(401).json({ erro: 'Entre no programa para acessar os stories.' });
+  next();
 });
 
 router.get('/', rota(async (req, res) => {

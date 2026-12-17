@@ -112,19 +112,17 @@ test('PostgreSQL: proteção, biblioteca, agenda persistida, duas redes, concorr
     assert.deepEqual(dimensoesJpeg(arte), { largura: 1080, altura: 1920 });
     assert.equal(dimensoesJpeg(Buffer.alloc(30, 255)), null);
     const app = express(); app.use(express.json({ limit: '5mb' })); app.use('/stories', publico);
-    app.use((req, res, next) => { req.usuario = { id: Number(req.get('x-teste-id') || 1), usuario: 'QA' }; next(); });
+    app.use((req, res, next) => { req.usuario = req.get('x-teste-id') === 'anonimo' ? null : { id: Number(req.get('x-teste-id') || 1), usuario: 'QA' }; next(); });
     app.use('/stories', router);
     servidor = app.listen(0, '127.0.0.1'); await once(servidor, 'listening');
     const base = `http://127.0.0.1:${servidor.address().port}`;
-    let sessao = '';
     const enviar = async (rota, metodo = 'GET', corpo, headers = {}) => {
-      const r = await fetch(base + '/stories' + rota, { method: metodo, headers: { 'Content-Type': 'application/json', 'x-stories-session': sessao, ...headers }, ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }) });
+      const r = await fetch(base + '/stories' + rota, { method: metodo, headers: { 'Content-Type': 'application/json', ...headers }, ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }) });
       return { status: r.status, dados: await r.json() };
     };
-    assert.equal((await enviar('')).status, 403);
-    assert.equal((await enviar('/sessao', 'POST', { senha: 'errada' })).status, 403);
-    sessao = (await enviar('/sessao', 'POST', { senha: 'mestra-teste' })).dados.sessao;
-    assert.equal((await enviar('', 'GET', undefined, { 'x-teste-id': '2' })).status, 403);
+    assert.equal((await enviar('', 'GET', undefined, { 'x-teste-id': 'anonimo' })).status, 401);
+    assert.equal((await enviar('')).status, 200);
+    assert.equal((await enviar('', 'GET', undefined, { 'x-teste-id': '2' })).status, 200);
     assert.equal((await enviar('')).dados.config.ativo, false);
     const upload = { id: randomUUID(), nome: 'Arte azul', imagem: arte.toString('base64') };
     assert.equal((await enviar('/artes', 'POST', { ...upload, imagem: 'YXJ0ZQ==' })).status, 400);
