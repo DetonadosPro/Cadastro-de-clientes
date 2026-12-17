@@ -56,11 +56,22 @@ async function executarBackup() {
     }
 
     const dataFormatada = new Date().toLocaleDateString('pt-BR');
-    const resultado = await enviarEmail({
+    // Uma biblioteca grande não deve impedir a entrega do backup de cadastros.
+    const artesGrandes = anexos.filter(a => a.filename.startsWith('stories_artes-') && a.content.length > 1400000);
+    const anexosPrincipais = anexos.filter(a => !artesGrandes.includes(a));
+    let resultado = await enviarEmail({
       assunto: `Pombo-Correio — Backup semanal (${dataFormatada})`,
-      texto: 'Backup automático semanal em anexo: todas as tabelas persistentes (comprimidas em .gz — extraia com 7-Zip, WinRAR ou similar).\n\nGuarde este email em local seguro: inclui dados de clientes e hashes de senhas.',
-      anexos,
+      texto: 'Backup automático semanal em anexo (artes grandes seguem em email separado): tabelas persistentes (comprimidas em .gz — extraia com 7-Zip, WinRAR ou similar).\n\nGuarde este email em local seguro: inclui dados de clientes e hashes de senhas.',
+      anexos: anexosPrincipais,
     });
+    if (resultado.enviado && artesGrandes.length) {
+      const resultadoArtes = await enviarEmail({
+        assunto: `Pombo-Correio — Artes dos stories (${dataFormatada})`,
+        texto: 'Biblioteca de artes do mesmo snapshot do backup de cadastros. Guarde os dois emails para restaurar o conjunto completo.',
+        anexos: artesGrandes,
+      });
+      if (!resultadoArtes.enviado) resultado = { enviado: false, motivo: 'Backup dos cadastros enviado. O arquivo das artes não pôde ser enviado.' };
+    }
 
     if (resultado.enviado) {
       console.log('✅ Backup semanal enviado por email com sucesso.');

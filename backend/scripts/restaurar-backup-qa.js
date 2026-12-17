@@ -13,8 +13,9 @@ const TABELAS = [
   'usuarios', 'clientes', 'fonadas', 'ao_vivo', 'creditos_fonada', 'saldo_cliente',
   'tentativas_contato', 'tentativas_prazo_ao_vivo', 'lembretes',
   'recall_registros', 'duplicatas_descartadas', 'contadores_os', 'configuracoes_sistema',
+  'stories_config', 'stories_conexao', 'stories_artes', 'stories_publicacoes',
 ];
-const TABELAS_COM_ID = new Set(TABELAS.filter((t) => !['duplicatas_descartadas', 'contadores_os', 'configuracoes_sistema'].includes(t)));
+const TABELAS_COM_ID = new Set(TABELAS.filter((t) => !['duplicatas_descartadas', 'contadores_os', 'configuracoes_sistema', 'stories_config', 'stories_conexao', 'stories_artes', 'stories_publicacoes'].includes(t)));
 const pasta = path.resolve(__dirname, '../../docs/auditoria/evidencias/backup-qa');
 const modo = process.argv[2];
 if (!['restaurar', 'verificar', 'limpar'].includes(modo)) throw new Error('Use restaurar, verificar ou limpar.');
@@ -31,7 +32,7 @@ restoreUrl.pathname = `/${NOME_RESTORE}`;
 function arquivosMaisRecentes() {
   const nomes = fs.readdirSync(pasta).filter((nome) => /^[a-z_]+-\d{8}-\d{4}\.json\.gz$/.test(nome));
   const timestamps = [...new Set(nomes.map((nome) => nome.match(/-(\d{8}-\d{4})\.json\.gz$/)[1]))].sort().reverse();
-  const timestamp = timestamps.find((ts) => TABELAS.filter((t) => !['configuracoes_sistema', 'creditos_fonada', 'saldo_cliente'].includes(t)).every((t) => nomes.includes(`${t}-${ts}.json.gz`)));
+  const timestamp = timestamps.find((ts) => TABELAS.filter((t) => !['configuracoes_sistema', 'creditos_fonada', 'saldo_cliente', 'stories_config', 'stories_conexao', 'stories_artes', 'stories_publicacoes'].includes(t)).every((t) => nomes.includes(`${t}-${ts}.json.gz`)));
   if (!timestamp) throw new Error('Não há conjunto completo de arquivos QA para restaurar.');
   return Object.fromEntries(TABELAS.filter((t) => nomes.includes(`${t}-${timestamp}.json.gz`)).map((t) => [t, path.join(pasta, `${t}-${timestamp}.json.gz`)]));
 }
@@ -71,6 +72,8 @@ async function executar() {
       esperados.configuracoes_sistema = JSON.parse(JSON.stringify((await pool.query('SELECT * FROM configuracoes_sistema ORDER BY id')).rows));
     }
     if (!esperados.creditos_fonada && esperados.fonadas.some(p => p.creditos_usados > 0)) throw new Error('O backup contém uso de créditos, mas falta o histórico da carteira.');
+    for (const tabela of ['stories_config', 'stories_conexao']) if (!esperados[tabela]) esperados[tabela] = JSON.parse(JSON.stringify((await pool.query(`SELECT * FROM ${tabela} ORDER BY id`)).rows));
+    for (const tabela of ['stories_artes', 'stories_publicacoes']) esperados[tabela] = esperados[tabela] || [];
     esperados.saldo_cliente = (esperados.saldo_cliente || []).map(m => ({ ...m, deposito_origem_id: m.deposito_origem_id ?? null, motivo: m.motivo ?? null }));
     esperados.fonadas = (esperados.fonadas || []).map(p => ({ ...p, saldo_utilizado: p.saldo_utilizado ?? '0.00' }));
     esperados.creditos_fonada = (esperados.creditos_fonada || []).map(m => ({ ...m, uso_estornado_id: m.uso_estornado_id ?? null, compra_ajustada_id: m.compra_ajustada_id ?? null, motivo: m.motivo ?? null }));
@@ -94,7 +97,7 @@ async function executar() {
             if (colunas.some((coluna) => !/^[a-z_][a-z0-9_]*$/.test(coluna))) throw new Error('Coluna inválida no backup QA.');
             const quoted = colunas.map((coluna) => `"${coluna}"`).join(', ');
             const parametros = colunas.map((_, i) => `$${i + 1}`).join(', ');
-            const valores = colunas.map((coluna) => colunasDataLocal.has(coluna) ? dataLocalSemFuso(linha[coluna]) : linha[coluna]);
+            const valores = colunas.map((coluna) => tabela === 'stories_config' && coluna === 'horarios' ? JSON.stringify(linha[coluna]) : colunasDataLocal.has(coluna) ? dataLocalSemFuso(linha[coluna]) : linha[coluna]);
             await client.query(`INSERT INTO ${tabela} (${quoted}) VALUES (${parametros})`, valores);
           }
           if (TABELAS_COM_ID.has(tabela)) {
@@ -117,7 +120,7 @@ async function executar() {
       if (contagens[tabela].backup !== contagens[tabela].restaurado) throw new Error(`Contagem divergente: ${tabela}`);
       const ordem = tabela === 'duplicatas_descartadas' ? 'cliente_menor_id, cliente_maior_id' : tabela === 'contadores_os' ? 'sistema' : 'id';
       const lidos = await pool.query(`SELECT * FROM ${tabela} ORDER BY ${ordem}`);
-      assert.deepEqual(JSON.parse(JSON.stringify(lidos.rows)), esperados[tabela], `Registros divergentes: ${tabela}`);
+      assert.deepEqual(JSON.parse(JSON.stringify(lidos.rows.map(l => tabela === 'stories_artes' && l.conteudo ? { ...l, conteudo: '\\x' + l.conteudo.toString('hex') } : l))), esperados[tabela], `Registros divergentes: ${tabela}`);
       registrosConferidos[tabela] = lidos.rows.length;
     }
     const esquema = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");

@@ -53,6 +53,8 @@ const agendaRouter = require('./routes/agenda');
 const cobrancaRouter = require('./routes/cobranca');
 const relatoriosRouter = require('./routes/relatorios');
 const recallRouter = require('./routes/recall');
+const { router: storiesRouter, publico: storiesPublico } = require('./routes/stories');
+const { iniciarAgendadorStories } = require('./servicos/storiesAgenda');
 const configuracoesRouter = require('./routes/configuracoes');
 const { carregarConfiguracoes, comConfiguracoes } = require('./utils/configuracoes');
 const autenticar = require('./middleware/autenticar');
@@ -109,6 +111,7 @@ async function iniciar() {
     res.status(resultado.ok ? 200 : 503).json(resultado);
   });
 
+  app.use('/api/stories', storiesPublico);
   app.use('/api/auth', authRouter);
   app.use('/api', autenticar, async (_req, res, next) => {
     try {
@@ -127,6 +130,7 @@ async function iniciar() {
   app.use('/api/cobranca', autenticar, cobrancaRouter);
   app.use('/api/relatorios', autenticar, relatoriosRouter);
   app.use('/api/recall', autenticar, recallRouter);
+  app.use('/api/stories', autenticar, storiesRouter);
 
   const PORTA = process.env.PORTA || process.env.PORT || 3001;
   app.listen(PORTA, () => {
@@ -134,6 +138,7 @@ async function iniciar() {
   });
 
   iniciarAgendador();
+  iniciarAgendadorStories(pool);
 }
 
 iniciar();

@@ -393,6 +393,7 @@ async function iniciarBanco() {
     await pool.query(`ALTER TABLE ${tabela} ADD COLUMN IF NOT EXISTS ${coluna} ${tipo}`);
   }
   await require('../utils/creditosFonada').criarEstruturaCreditos(pool);
+  await require('../servicos/storiesBanco').criarEstruturaStories(pool);
 
   // Antes da central financeira, os pedidos Ao Vivo à vista eram
   // considerados recebidos quando a entrega era marcada. Preserva esse

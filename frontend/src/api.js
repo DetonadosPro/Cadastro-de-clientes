@@ -90,6 +90,7 @@ async function chamar(caminho, opcoes = {}) {
     const erro = new Error(dados.erro || 'Erro ao comunicar com o servidor.');
     erro.status = resposta.status;
     erro.campo = dados.campo;
+    erro.sessaoExpirada = Boolean(dados.sessaoExpirada);
     throw erro;
   }
 
@@ -122,7 +123,17 @@ async function chamarComSenhaMestra(caminho, senhaMestra, opcoes = {}) {
   return dados;
 }
 
+function chamarStories(sessao, caminho = '', metodo = 'GET', dados) {
+  return chamar(`/stories${caminho}`, { method: metodo, headers: { 'x-stories-session': sessao },
+    ...(dados === undefined ? {} : { body: JSON.stringify(dados) }) });
+}
+
 export const api = {
+  stories: {
+    abrir: senha => chamar('/stories/sessao', { method: 'POST', body: JSON.stringify({ senha }) }),
+    painel: sessao => chamarStories(sessao),
+    executar: chamarStories,
+  },
   configuracoes: {
     buscar: () => chamar('/configuracoes'),
     salvar: (dados) => chamar('/configuracoes', { method: 'PUT', body: JSON.stringify(dados) }),

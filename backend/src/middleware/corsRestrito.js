@@ -18,7 +18,7 @@ function criarCorsRestrito(origens = origensPermitidas()) {
   const aplicarCors = cors({
     origin: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'x-pombo-tela', 'x-senha-mestra'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'x-pombo-tela', 'x-senha-mestra', 'x-stories-session'],
     optionsSuccessStatus: 204,
   });
   return (req, res, next) => {

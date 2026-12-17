@@ -6,6 +6,7 @@ const TABELAS_BACKUP = [
   'usuarios', 'clientes', 'fonadas', 'ao_vivo', 'creditos_fonada', 'saldo_cliente',
   'tentativas_contato', 'tentativas_prazo_ao_vivo', 'lembretes',
   'recall_registros', 'duplicatas_descartadas', 'contadores_os', 'configuracoes_sistema',
+  'stories_config', 'stories_conexao', 'stories_artes', 'stories_publicacoes',
 ];
 const ORDENACAO = { duplicatas_descartadas: 'cliente_menor_id, cliente_maior_id', contadores_os: 'sistema' };
 const LOTE = 500;
@@ -21,9 +22,9 @@ async function comprimirTabela(client, tabela) {
       yield '[';
       let primeiro = true;
       while (true) {
-        const { rows } = await client.query(`FETCH FORWARD ${LOTE} FROM backup_tabela`);
+        const { rows } = await client.query(`FETCH FORWARD ${tabela === 'stories_artes' ? 2 : LOTE} FROM backup_tabela`);
         if (!rows.length) break;
-        yield `${primeiro ? '' : ','}${rows.map(linha => JSON.stringify(linha)).join(',')}`;
+        yield `${primeiro ? '' : ','}${rows.map(linha => JSON.stringify(tabela === 'stories_artes' && linha.conteudo ? { ...linha, conteudo: '\\x' + linha.conteudo.toString('hex') } : linha)).join(',')}`;
         primeiro = false;
       }
       yield ']';

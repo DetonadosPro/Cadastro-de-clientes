@@ -38,6 +38,7 @@ test('PostgreSQL local: restaura todas as tabelas, preserva snapshot e mantém r
       const banco=carregarCodigo(codigoDb,arquivoDb);bancos.push(banco);
       assert.equal((await banco.pool.query('SELECT current_schema() nome')).rows[0].nome,schema);
       await banco.iniciarBanco();
+      await require('../src/servicos/storiesBanco').criarEstruturaStories(banco.pool);
     }
     const banco=bancos[0];
     await banco.pool.query("INSERT INTO usuarios(usuario,senha_hash,nome) VALUES ('QA_BACKUP','hash-ficticio','Operador fictício')");
@@ -68,9 +69,11 @@ test('PostgreSQL local: restaura todas as tabelas, preserva snapshot e mantém r
     assert.deepEqual(atual,anterior,'O resumo completo, incluindo créditos e datas legadas, deve continuar igual.');
     assert.ok(lidas.depois<lidas.antes);
     await banco.pool.query("INSERT INTO saldo_cliente(cliente_id,nome_cliente,tipo,centavos,forma,usuario,data_pedido,horario_pedido,operacao) VALUES (1,'Cliente fictício','DEPOSITO',12345,'PIX','QA_BACKUP',$1,'12:00',$2)",[curto,randomUUID()]);
+    await banco.pool.query("INSERT INTO stories_artes(id,nome,conteudo,hash,publico) VALUES ($1,'Arte de teste',$2,'hash-teste',$3)", [randomUUID(),Buffer.from([255,216,10,20,30,255,217]),randomUUID()]);
+    const normalizarBackup = (tabela, linhas) => JSON.parse(JSON.stringify(linhas.map(l => tabela === 'stories_artes' && l.conteudo ? { ...l, conteudo: '\\x' + l.conteudo.toString('hex') } : l)));
     const ordens={duplicatas_descartadas:'cliente_menor_id,cliente_maior_id',contadores_os:'sistema'};
     const esperados={};
-    for(const tabela of TABELAS_BACKUP)esperados[tabela]=JSON.parse(JSON.stringify((await banco.pool.query(`SELECT * FROM ${tabela} ORDER BY ${ordens[tabela]||'id'}`)).rows));
+    for(const tabela of TABELAS_BACKUP)esperados[tabela]=normalizarBackup(tabela,(await banco.pool.query(`SELECT * FROM ${tabela} ORDER BY ${ordens[tabela]||'id'}`)).rows);
     pasta=await fs.mkdtemp(path.join(os.tmpdir(),'pombo-backup-validacao-'));
     const artefatos=require.resolve('../src/tarefas/qaArtefatos');require.cache[artefatos]={id:artefatos,filename:artefatos,loaded:true,exports:{pastaArtefatosQa:async()=>pasta}};
     const email=require.resolve('../src/servicos/email');require.cache[email]={id:email,filename:email,loaded:true,exports:{enviarEmail:async()=>{throw new Error('Envio externo proibido neste teste');}}};
@@ -87,10 +90,10 @@ test('PostgreSQL local: restaura todas as tabelas, preserva snapshot e mantém r
       const colunasData=new Set((await restore.query("SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 AND data_type='timestamp without time zone'",[destino,tabela])).rows.map(l=>l.column_name));
       for(const linha of linhas){
         const colunas=Object.keys(linha);
-        await restore.query(`INSERT INTO ${tabela} (${colunas.map(c=>`"${c}"`).join(',')}) VALUES (${colunas.map((_,i)=>`$${i+1}`).join(',')})`,colunas.map(c=>colunasData.has(c)?dataLocal(linha[c]):linha[c]));
+        await restore.query(`INSERT INTO ${tabela} (${colunas.map(c=>`"${c}"`).join(',')}) VALUES (${colunas.map((_,i)=>`$${i+1}`).join(',')})`,colunas.map(c=>tabela==='stories_config'&&c==='horarios'?JSON.stringify(linha[c]):colunasData.has(c)?dataLocal(linha[c]):linha[c]));
       }
       registros+=linhas.length;
-      assert.deepEqual(JSON.parse(JSON.stringify((await restore.query(`SELECT * FROM ${tabela} ORDER BY ${ordens[tabela]||'id'}`)).rows)),linhas);
+      assert.deepEqual(normalizarBackup(tabela,(await restore.query(`SELECT * FROM ${tabela} ORDER BY ${ordens[tabela]||'id'}`)).rows),linhas);
     }
     const client=await banco.pool.connect();
     try{
