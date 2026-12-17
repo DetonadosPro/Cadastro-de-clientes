@@ -4,6 +4,18 @@ A área **Agendar stories** usa o servidor e o PostgreSQL existentes. Publica im
 
 ## Preparar as contas
 
+### Instagram direto, sem Página do Facebook
+
+Na área protegida, escolha **Instagram direto · sem Página**. Use o **ID do app do Instagram** e a **chave secreta do app do Instagram**, disponíveis em **API do Instagram → Configuração da API com login do Instagram** no painel da Meta. As credenciais gerais do aplicativo Facebook não são intercambiáveis com estas.
+
+Cadastre a mesma URL de retorno abaixo nas configurações de login da empresa no Instagram e habilite `instagram_business_basic` e `instagram_business_content_publish`. Para acesso padrão, adicione a conta administrada ao aplicativo na Meta. Clique em **Conectar com Instagram**, autorize e confirme **Usar este Instagram** ao voltar. O servidor verifica que a conta é empresarial antes de aceitá-la para Stories.
+
+Selecionar uma conta direta pausa a agenda, cancela preparações antigas e restringe a programação ao Instagram. O servidor também recusa tentativas de ativar Facebook nessa modalidade. Tokens são renovados quando há envio previsto, após sete dias desde a última renovação; não há serviço adicional. Após pausa prolongada ou revogação, pode ser necessário reconectar.
+
+**Stories do perfil pessoal do Facebook não são suportados.** A opção Facebook publica exclusivamente nos stories de uma Página. Não há garantia de compartilhamento automático entre redes de publicações feitas pela API.
+
+### Página do Facebook e Instagram vinculado
+
 1. Entre na área com o login normal e a senha mestra do Pombo-Correio.
 2. Em **Preparar conexão com a Meta**, abra o painel de aplicativos da Meta com a conta que administra a Página.
 3. Prepare um aplicativo com Facebook Login e acesso à publicação na Página e no Instagram empresarial vinculado. A Meta pode exigir configuração de negócio, revisão e verificação conforme o acesso solicitado pelo aplicativo.

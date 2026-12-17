@@ -2,7 +2,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const crypto = require('node:crypto');
 const { db, pool } = require('../db/database');
-const { segredoStories, cifrar, decifrarOuNulo, configuracaoMeta, graph } = require('../servicos/storiesMeta');
+const { segredoStories, cifrar, decifrarOuNulo, configuracaoMeta, graph, autorizarInstagram } = require('../servicos/storiesMeta');
 const { falha, transacaoStories, validarProgramacao, planejar, confirmarIncerto } = require('../servicos/storiesAgenda');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,7 +22,7 @@ async function aplicativo(banco = db) {
 }
 
 function resumoConta(conta) {
-  return conta ? { paginaId: conta.paginaId, paginaNome: conta.paginaNome, instagramId: conta.instagramId, instagramNome: conta.instagramNome } : null;
+  return conta ? { tipo: conta.tipo || 'FACEBOOK', paginaId: conta.paginaId, paginaNome: conta.paginaNome, instagramId: conta.instagramId, instagramNome: conta.instagramNome } : null;
 }
 
 publico.get('/publico/:arquivo', rota(async (req, res) => {
@@ -44,6 +44,17 @@ publico.get('/meta/callback', async (req, res) => {
     if (!consumido.rowCount || typeof req.query.code !== 'string' || req.query.error) throw new Error('Autorização cancelada');
     const app = await aplicativo();
     if (!app) throw new Error('Aplicativo indisponível');
+    if ((app.tipo || 'FACEBOOK') !== (state.tipo || 'FACEBOOK')) throw new Error('Aplicativo alterado');
+    if (state.tipo === 'INSTAGRAM') {
+      const conta = await autorizarInstagram(app, req.query.code, redirect);
+      await transacaoStories(pool, async banco => {
+        // Um aplicativo substituído enquanto a Meta respondia não pode instalar outra conta.
+        const atual = await aplicativo(banco);
+        if (atual?.appId !== app.appId || atual?.appSecret !== app.appSecret || atual?.tipo !== 'INSTAGRAM') throw new Error('Aplicativo alterado');
+        await banco.query('UPDATE stories_conexao SET opcoes=$1, atualizado_em=NOW() WHERE id=1', [cifrar([conta])]);
+      });
+      return res.redirect(`${frontend}/stories?conexao=autorizada`);
+    }
     const curto = await graph('oauth/access_token', null, { client_id: app.appId, client_secret: app.appSecret, redirect_uri: redirect, code: req.query.code });
     const longo = await graph('oauth/access_token', null, { grant_type: 'fb_exchange_token', client_id: app.appId, client_secret: app.appSecret, fb_exchange_token: curto.access_token });
     const paginas = await graph('me/accounts', longo.access_token, { fields: 'id,name,access_token,instagram_business_account{id,username,account_type}', limit: '100' });
@@ -99,15 +110,16 @@ router.get('/', rota(async (req, res) => {
   const opcoes = decifrarOuNulo(conexao.rows[0]?.opcoes) || [];
   const { base, redirect } = configuracaoMeta();
   res.json({ config: { ...config.rows[0], ativo: config.rows[0].ativo && Boolean(conta) }, conta: resumoConta(conta), opcoes: opcoes.map(resumoConta),
-    aplicativoConfigurado: Boolean(await aplicativo()), callback: redirect,
+    aplicativoConfigurado: Boolean(await aplicativo()), tipoAplicativo: (await aplicativo())?.tipo || 'FACEBOOK', callback: redirect,
     artes: artes.rows.map(a => ({ ...a, url: `${base}/api/stories/publico/${a.publico}.jpg` })),
     publicacoes: publicacoes.rows.map(({ publico, conta_id, ...p }) => p) });
 }));
 
 router.post('/aplicativo', rota(async (req, res) => {
+  if (req.body.tipo !== undefined && !['INSTAGRAM', 'FACEBOOK'].includes(req.body.tipo)) throw falha('Escolha o tipo de conexão.');
   if (!/^\d{5,30}$/.test(req.body.appId || '') || typeof req.body.appSecret !== 'string' || !/^[a-f0-9]{32}$/i.test(req.body.appSecret)) throw falha('Confira o ID e a chave secreta do aplicativo da Meta.');
   await transacaoStories(pool, async banco => {
-    await banco.query('UPDATE stories_conexao SET aplicativo=$1, nonce=NULL, opcoes=NULL, credenciais=NULL WHERE id=1', [cifrar({ appId: req.body.appId, appSecret: req.body.appSecret })]);
+    await banco.query('UPDATE stories_conexao SET aplicativo=$1, nonce=NULL, opcoes=NULL, credenciais=NULL WHERE id=1', [cifrar({ appId: req.body.appId, appSecret: req.body.appSecret, tipo: req.body.tipo || 'FACEBOOK' })]);
     await banco.query('UPDATE stories_config SET ativo=FALSE,versao=versao+1 WHERE id=1');
     await banco.query("UPDATE stories_publicacoes SET status='CANCELADO' WHERE status IN ('PENDENTE','PREPARANDO')");
   });
@@ -120,20 +132,24 @@ router.post('/conectar', rota(async (req, res) => {
   const nonce = crypto.randomUUID();
   await db.query('UPDATE stories_conexao SET nonce=$1 WHERE id=1', [nonce]);
   const { redirect, versao } = configuracaoMeta();
-  const state = jwt.sign({ finalidade: 'stories-meta', nonce }, segredoStories(), { expiresIn: '10m', algorithm: 'HS256' });
-  const url = new URL(`https://www.facebook.com/${versao}/dialog/oauth`);
+  const tipo = app.tipo || 'FACEBOOK';
+  const state = jwt.sign({ finalidade: 'stories-meta', nonce, tipo }, segredoStories(), { expiresIn: '10m', algorithm: 'HS256' });
+  const url = new URL(tipo === 'INSTAGRAM' ? 'https://www.instagram.com/oauth/authorize' : `https://www.facebook.com/${versao}/dialog/oauth`);
   url.search = new URLSearchParams({ client_id: app.appId, redirect_uri: redirect, state, response_type: 'code',
-    scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish' });
+    scope: tipo === 'INSTAGRAM' ? 'instagram_business_basic,instagram_business_content_publish' : 'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish' });
   res.json({ url: url.toString() });
 }));
 
 router.put('/conexao', rota(async (req, res) => {
   await transacaoStories(pool, async banco => {
     const linha = (await banco.query('SELECT opcoes FROM stories_conexao WHERE id=1')).rows[0];
-    const conta = (decifrarOuNulo(linha?.opcoes) || []).find(c => c.paginaId === req.body.paginaId);
-    if (!conta) throw falha('Escolha uma das Páginas autorizadas.');
+    const conta = (decifrarOuNulo(linha?.opcoes) || []).find(c => c.tipo === 'INSTAGRAM'
+      ? typeof req.body.instagramId === 'string' && c.instagramId === req.body.instagramId
+      : typeof req.body.paginaId === 'string' && c.paginaId === req.body.paginaId);
+    if (!conta) throw falha('Escolha uma das contas autorizadas.');
     await banco.query('UPDATE stories_conexao SET credenciais=$1, atualizado_em=NOW() WHERE id=1', [cifrar(conta)]);
     await banco.query('UPDATE stories_config SET ativo=FALSE, versao=versao+1 WHERE id=1');
+    if (conta.tipo === 'INSTAGRAM') await banco.query("UPDATE stories_config SET redes=ARRAY['INSTAGRAM'] WHERE id=1");
     await banco.query("UPDATE stories_publicacoes SET status='CANCELADO' WHERE status IN ('PENDENTE','PREPARANDO')");
   });
   res.json({ ok: true });
@@ -154,7 +170,8 @@ router.put('/programacao', rota(async (req, res) => {
     if (dados.ativo) {
       const conexao = (await banco.query('SELECT credenciais FROM stories_conexao WHERE id=1')).rows[0];
       const conta = decifrarOuNulo(conexao?.credenciais);
-      if (!conta || dados.redes.includes('INSTAGRAM') && !conta.instagramId) throw falha('Conecte a Página e o Instagram empresarial antes de ativar.');
+      if (!conta || dados.redes.includes('INSTAGRAM') && !conta.instagramId) throw falha('Conecte o Instagram empresarial antes de ativar.');
+      if (dados.redes.includes('FACEBOOK') && (!conta.paginaId || conta.tipo === 'INSTAGRAM')) throw falha('Esta conexão publica somente no Instagram. O Facebook exige uma Página; perfis pessoais não são aceitos.');
       if (!(await banco.query('SELECT id FROM stories_artes WHERE ativo AND removido_em IS NULL LIMIT 1')).rowCount) throw falha('Adicione e ative pelo menos uma arte.');
       if (new Date(`${dados.fim}T23:59:59-03:00`) < new Date()) throw falha('Escolha um período que ainda não terminou.');
     }

@@ -15,9 +15,9 @@ async function preparar(page) {
       if(expirada||req.headers()['x-stories-session']!=='sessao-privada')return route.fulfill({status:403,json:{erro:'Informe a senha mestra novamente.',sessaoExpirada:true}});
       if(req.method()==='GET')return route.fulfill({json:painel});
       const dados=req.method()==='DELETE'?null:req.postDataJSON();escritas.push({rota:url.pathname,dados});
-      if(url.pathname==='/api/stories/aplicativo')painel.aplicativoConfigurado=true;
+      if(url.pathname==='/api/stories/aplicativo'){painel.aplicativoConfigurado=true;painel.tipoAplicativo=dados.tipo;}
       if(url.pathname==='/api/stories/artes')painel.artes.push({id:dados.id,nome:dados.nome,ativo:true,bytes:Math.floor(dados.imagem.length*.75),url:'data:image/jpeg;base64,'+dados.imagem});
-      if(url.pathname==='/api/stories/conexao'){painel.conta={paginaId:'12345',paginaNome:'Pombo-Correio',instagramId:'67890',instagramNome:'pombocorreio'};painel.config.versao++;}
+      if(url.pathname==='/api/stories/conexao'){painel.conta=dados.instagramId ? {tipo:'INSTAGRAM',instagramId:dados.instagramId,instagramNome:'pombocorreio'} : {paginaId:'12345',paginaNome:'Pombo-Correio',instagramId:'67890',instagramNome:'pombocorreio'};if(dados.instagramId)painel.config.redes=['INSTAGRAM'];painel.config.versao++;}
       if(url.pathname==='/api/stories/programacao') {
         Object.assign(painel.config,dados,{versao:painel.config.versao+1});
         painel.publicacoes=painel.config.horarios.flatMap((h,i)=>painel.config.redes.map(rede=>({id:`job-${i}-${rede}`,agendado_em:`2099-01-01T${h}:00-03:00`,arte_nome:painel.artes[i%painel.artes.length].nome,rede,status:'PENDENTE'})));
@@ -52,6 +52,7 @@ test('senha mestra protege cada acesso e expiração remove os dados da tela',as
 });
 test('prepara contas, envia artes, salva a programação e permite ativar e pausar',async({page})=>{
   const estado=await preparar(page);await entrar(page);
+  await page.getByLabel('Tipo de conexão').selectOption('FACEBOOK');
   await page.getByLabel('ID do aplicativo',{exact:true}).fill('123456789');
   await page.getByLabel('Chave secreta do aplicativo',{exact:true}).fill('a'.repeat(32));
   await page.getByRole('button',{name:'Salvar aplicativo'}).click();
@@ -83,6 +84,22 @@ test('prepara contas, envia artes, salva a programação e permite ativar e paus
   await page.getByRole('button',{name:'Encerrar acesso'}).click();
   await expect(page.getByLabel('Senha mestra',{exact:true})).toHaveValue('');
   await page.reload();await expect(page.getByLabel('Senha mestra',{exact:true})).toBeVisible();
+});
+
+test('conexão direta escolhe Instagram e impede selecionar publicação em Página',async({page})=>{
+  const estado=await preparar(page);await entrar(page);
+  await page.getByLabel('ID do aplicativo',{exact:true}).fill('123456789');
+  await page.getByLabel('Chave secreta do aplicativo',{exact:true}).fill('a'.repeat(32));
+  await page.getByRole('button',{name:'Salvar aplicativo'}).click();
+  await expect(page.getByRole('button',{name:'Conectar com Instagram',exact:true})).toBeEnabled();
+  expect(estado.escritas.find(e=>e.rota==='/api/stories/aplicativo').dados.tipo).toBe('INSTAGRAM');
+  estado.painel.opcoes=[{tipo:'INSTAGRAM',instagramId:'999',instagramNome:'pombocorreio'}];
+  await page.getByRole('button',{name:'Atualizar',exact:true}).click();
+  await page.getByLabel('Instagram autorizado').selectOption('999');
+  await page.getByRole('button',{name:'Usar este Instagram'}).click();
+  await expect(page.getByText('Instagram conectado diretamente. Não precisa de Página do Facebook.')).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'Facebook · Página'})).toBeDisabled();
+  await expect(page.getByRole('checkbox',{name:'Facebook · Página'})).not.toBeChecked();
 });
 
 test('conflito de programação preserva ajustes e permite carregar a versão atual',async({page})=>{

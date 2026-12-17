@@ -1,5 +1,5 @@
 const { randomInt, randomUUID } = require('node:crypto');
-const { decifrarOuNulo, graph, configuracaoMeta, prepararPublicacao, publicarPreparacao } = require('./storiesMeta');
+const { decifrarOuNulo, cifrar, graph, graphConta, renovarInstagram, configuracaoMeta, prepararPublicacao, publicarPreparacao } = require('./storiesMeta');
 
 const TRAVA_STORIES = 591731;
 function falha(mensagem, status = 400) { return Object.assign(new Error(mensagem), { status }); }
@@ -71,6 +71,7 @@ async function planejar(banco, agora = new Date()) {
 }
 
 async function confirmarIncerto(banco, job, conta, solicitar = graph) {
+  solicitar = graphConta(conta, solicitar);
   if (!job.preparacao_id || !conta || job.conta_id !== (job.rede === 'INSTAGRAM' ? conta.instagramId : conta.paginaId)) return false;
   if (job.rede === 'INSTAGRAM') {
     const estado = await solicitar(job.preparacao_id, conta.token, { fields: 'status_code' });
@@ -86,6 +87,8 @@ async function confirmarIncerto(banco, job, conta, solicitar = graph) {
 }
 
 async function processarPublicacao(banco, job, conta, solicitar = graph) {
+  solicitar = graphConta(conta, solicitar);
+  if (job.rede === 'FACEBOOK' && (!conta.paginaId || conta.tipo === 'INSTAGRAM')) throw new Error('Esta conexão publica somente no Instagram.');
   const contaId = job.rede === 'INSTAGRAM' ? conta.instagramId : conta.paginaId;
   if (job.conta_id && job.conta_id !== contaId) throw new Error('A conta foi alterada. Refaça a programação.');
   if (!job.preparacao_id) {
@@ -131,7 +134,7 @@ async function executarCicloStories(pool, solicitar = graph, agora = new Date())
       return;
     }
     const conexao = (await client.query('SELECT credenciais FROM stories_conexao WHERE id=1')).rows[0];
-    const conta = decifrarOuNulo(conexao?.credenciais);
+    let conta = decifrarOuNulo(conexao?.credenciais);
     if (!conta) {
       await client.query('UPDATE stories_config SET ativo=FALSE,versao=versao+1 WHERE id=1');
       return;
@@ -142,6 +145,20 @@ async function executarCicloStories(pool, solicitar = graph, agora = new Date())
     const jobs = (await client.query(`SELECT p.*, a.publico FROM stories_publicacoes p JOIN stories_artes a ON a.id=p.arte_id
       WHERE p.status IN ('PENDENTE','PREPARANDO') AND p.agendado_em <= $1 AND a.ativo AND a.removido_em IS NULL
       ORDER BY p.agendado_em, p.rede LIMIT 4`, [agora])).rows;
+    if (!jobs.length) return;
+    if (conta.tipo === 'INSTAGRAM') {
+      try {
+        const renovada = await renovarInstagram(conta);
+        if (renovada !== conta) await client.query('UPDATE stories_conexao SET credenciais=$1, atualizado_em=NOW() WHERE id=1', [cifrar(renovada)]);
+        conta = renovada;
+      } catch {
+        // Uma falha transitória de renovação não descarta um token ainda válido.
+        if (!conta.expiraEm || conta.expiraEm <= agora.getTime()) {
+          await client.query('UPDATE stories_config SET ativo=FALSE,versao=versao+1 WHERE id=1');
+          return;
+        }
+      }
+    }
     for (const job of jobs) {
       try { await processarPublicacao(client, job, conta, solicitar); }
       catch (erro) {

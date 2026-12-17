@@ -7,7 +7,7 @@ const path = require('node:path');
 const { Pool } = require('pg');
 const express = require('express');
 process.env.JWT_SECRET ||= 'stories-testes-isolados';
-const { cifrar, decifrar, graph, publicarPreparacao } = require('../src/servicos/storiesMeta');
+const { cifrar, decifrar, graph, graphConta, tokenInstagram, autorizarInstagram, renovarInstagram, prepararPublicacao, publicarPreparacao } = require('../src/servicos/storiesMeta');
 const { validarProgramacao, escolherArte, executarCicloStories, confirmarIncerto, processarPublicacao } = require('../src/servicos/storiesAgenda');
 
 test('credenciais cifradas autenticam conteúdo e nunca expõem o token', () => {
@@ -55,6 +55,42 @@ test('confirmação perdida ao salvar depois de publicar conserva INCERTO, permi
   } };
   await processarPublicacao(banco, { id: 'job', rede: 'FACEBOOK', preparacao_id: 'foto', conta_id: '123' }, { paginaId: '123', token: 'segredo' }, async () => ({ post_id: 'publicado' }));
   assert.deepEqual(estados, ['INCERTO']);
+});
+
+test('Instagram direto troca código, exige conta empresarial e renova sem usar Página', async () => {
+  const chamadas = [];
+  const tokens = async (tipo, parametros) => {
+    chamadas.push({ tipo, parametros });
+    return tipo === 'codigo' ? { data: [], access_token: 'curto' } : { access_token: 'longo', expires_in: 5184000 };
+  };
+  const conta = await autorizarInstagram({ appId: '123', appSecret: 'privado' }, 'codigo', 'https://exemplo.com/retorno', tokens,
+    async (caminho, token, params) => { assert.equal(caminho, 'me'); assert.equal(token, 'longo'); assert.match(params.fields, /user_id/); return { user_id: '456', username: 'pombo', account_type: 'BUSINESS' }; });
+  assert.equal(conta.tipo, 'INSTAGRAM'); assert.equal(conta.instagramId, '456'); assert.equal(conta.paginaId, undefined);
+  assert.equal(chamadas[0].parametros.redirect_uri, 'https://exemplo.com/retorno');
+  assert.equal(chamadas[1].parametros.grant_type, 'ig_exchange_token');
+  await assert.rejects(autorizarInstagram({}, 'c', 'url', tokens, async () => ({ user_id: '1', account_type: 'MEDIA_CREATOR' })), /empresarial/);
+  assert.equal(await renovarInstagram(conta, () => { throw Error('Não deveria renovar cedo'); }), conta);
+  const renovada = await renovarInstagram({ ...conta, renovadoEm: 1 }, async (tipo, params) => {
+    assert.equal(tipo, 'renovar'); assert.equal(params.access_token, 'longo'); return { access_token: 'renovado', expires_in: 5184000 };
+  });
+  assert.equal(renovada.token, 'renovado');
+  await assert.rejects(prepararPublicacao({ rede: 'FACEBOOK' }, conta, 'url'), /somente no Instagram/);
+  assert.equal(await prepararPublicacao({ rede: 'INSTAGRAM' }, conta, 'url', async caminho => { assert.equal(caminho, '456/media'); return { id: 'container' }; }), 'container');
+});
+
+test('Instagram usa somente endpoints oficiais e não propaga erros contendo segredos', async () => {
+  const resposta = await tokenInstagram('codigo', { code: 'privado' }, async (url, opcoes) => {
+    assert.equal(url, 'https://api.instagram.com/oauth/access_token'); assert.equal(opcoes.redirect, 'error');
+    assert.equal(opcoes.method, 'POST'); assert.equal(opcoes.body.get('code'), 'privado');
+    return { ok: true, json: async () => ({ data: [{ access_token: 'token' }] }) };
+  });
+  assert.equal(resposta.access_token, 'token');
+  await assert.rejects(tokenInstagram('longo', {}, async () => ({ ok: false, json: async () => ({ error: { message: 'SEGREDO' } }) })), e => !e.message.includes('SEGREDO'));
+  await graph('me', 'token', {}, 'GET', async url => {
+    assert.equal(url.origin, 'https://graph.instagram.com'); return { ok: true, json: async () => ({ id: '123' }) };
+  }, true);
+  assert.notEqual(graphConta({ tipo: 'INSTAGRAM' }), graph);
+  assert.equal(graphConta({}), graph);
 });
 
 test('PostgreSQL: proteção, biblioteca, agenda persistida, duas redes, concorrência e retomada sem duplicar', { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async () => {
@@ -149,6 +185,34 @@ test('PostgreSQL: proteção, biblioteca, agenda persistida, duas redes, concorr
     assert.equal((await enviar(`/artes/${outra.arte_id}`, 'PUT', { ativo: false })).status, 200);
     assert.equal((await banco.pool.query("SELECT COUNT(*)::int total FROM stories_publicacoes WHERE arte_id=$1 AND status='PREPARANDO'", [outra.arte_id])).rows[0].total, 0);
     assert.equal((await enviar(`/artes/${outra.arte_id}`, 'DELETE')).status, 200);
+    assert.equal((await enviar('/aplicativo', 'POST', { appId: '123456', appSecret: 'a'.repeat(32), tipo: 'INSTAGRAM' })).status, 200);
+    const autorizar = await enviar('/conectar', 'POST', {});
+    const link = new URL(autorizar.dados.url);
+    assert.equal(link.origin, 'https://www.instagram.com');
+    assert.equal(link.searchParams.get('scope'), 'instagram_business_basic,instagram_business_content_publish');
+    const originalFetch = global.fetch;
+    try {
+      global.fetch = async (url, options) => {
+        const destino = String(url);
+        if (destino.startsWith(base)) return originalFetch(url, options);
+        const dados = destino.includes('api.instagram.com') ? { access_token: 'curto' }
+          : destino.includes('/access_token?') ? { access_token: 'direto-privado', expires_in: 5184000 }
+            : { user_id: '999', username: 'pombo_direto', account_type: 'BUSINESS' };
+        return { ok: true, json: async () => dados };
+      };
+      const callback = `/stories/meta/callback?code=teste&state=${encodeURIComponent(link.searchParams.get('state'))}`;
+      assert.match((await fetch(base + callback, { redirect: 'manual' })).headers.get('location'), /conexao=autorizada/);
+      assert.match((await fetch(base + callback, { redirect: 'manual' })).headers.get('location'), /conexao=erro/);
+    } finally { global.fetch = originalFetch; }
+    const direto = (await enviar('')).dados;
+    assert.equal(direto.opcoes[0].instagramId, '999');
+    assert.ok(!JSON.stringify(direto).includes('direto-privado'));
+    assert.equal((await enviar('/conexao', 'PUT', {})).status, 400);
+    assert.equal((await enviar('/conexao', 'PUT', { instagramId: '999' })).status, 200);
+    const selecionado = (await enviar('')).dados;
+    assert.deepEqual(selecionado.config.redes, ['INSTAGRAM']);
+    assert.equal((await enviar('/programacao', 'PUT', { ...config, versao: selecionado.config.versao, ativo: true })).status, 400);
+    assert.equal((await enviar('/programacao', 'PUT', { ...config, redes: ['INSTAGRAM'], versao: selecionado.config.versao, ativo: true })).status, 200);
     assert.equal((await enviar('/conexao', 'DELETE')).status, 200);
     assert.equal((await enviar('')).dados.conta, null);
     await banco.pool.query("UPDATE stories_conexao SET aplicativo='chave-antiga',credenciais='chave-antiga',opcoes='chave-antiga' WHERE id=1");

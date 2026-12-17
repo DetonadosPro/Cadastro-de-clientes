@@ -28,6 +28,7 @@ export default function Stories() {
   const [pagina, setPagina] = useState('');
   const [appId, setAppId] = useState('');
   const [appSecret, setAppSecret] = useState('');
+  const [tipoApp, setTipoApp] = useState('INSTAGRAM');
   const [conflito, setConflito] = useState(false);
   const [historico, setHistorico] = useState(false);
   const [limiteLinhas, setLimiteLinhas] = useState(25);
@@ -115,14 +116,14 @@ export default function Stories() {
 
   return <div className="admin-workspace stories-workspace">
     <header className="admin-header">
-      <div><h1>Stories do Pombo-Correio</h1><p>Suas artes publicadas automaticamente no Instagram e no Facebook.</p></div>
+      <div><h1>Stories do Pombo-Correio</h1><p>Suas artes publicadas automaticamente no Instagram ou nos stories de uma Página do Facebook.</p></div>
       {sessao && <button className="btn secundario" disabled={bloqueado} onClick={encerrar}>Encerrar acesso</button>}
     </header>
     {erro && <AvisoInline titulo="Confira os stories">{erro}</AvisoInline>}
     {aviso && <p className="stories-aviso" role="status">{aviso}</p>}
     {!sessao ? <section className="admin-card stories-acesso">
       <h2>Acesso com senha mestra</h2>
-      <p>{acessoRecebido ? 'Autorização da Meta recebida. Entre para escolher a Página e conferir as redes.' : erroConexao ? 'A autorização da Meta não foi concluída. Entre para conferir a configuração e tentar novamente.' : 'Gerencie as artes, as contas conectadas e os horários de publicação.'}</p>
+      <p>{acessoRecebido ? 'Autorização da Meta recebida. Entre para escolher a conta e conferir as redes.' : erroConexao ? 'A autorização da Meta não foi concluída. Entre para conferir a configuração e tentar novamente.' : 'Gerencie as artes, as contas conectadas e os horários de publicação.'}</p>
       <form className="acesso-form" onSubmit={liberar}>
         <CampoSenha id="stories-senha-mestra" label="Senha mestra" value={senha} onChange={evento => setSenha(evento.target.value)} disabled={bloqueado} autoComplete="off" autoFocus />
         <button className="btn" disabled={bloqueado || !senha}>{bloqueado ? 'Verificando…' : 'Liberar acesso'}</button>
@@ -149,17 +150,20 @@ export default function Stories() {
         <aside className="stories-lateral">
           <section className="admin-card stories-contas">
             <h2>Contas conectadas</h2>
-            {dados.conta ? <><strong>{dados.conta.paginaNome}</strong><p>{dados.conta.instagramId ? `Instagram @${dados.conta.instagramNome}` : 'Instagram empresarial ainda não conectado a esta Página.'}</p></> : <p>Conecte a Página do Facebook e o Instagram empresarial do Pombo-Correio.</p>}
-            <div className="stories-acoes"><button className="btn secundario" disabled={bloqueado || !dados.aplicativoConfigurado} onClick={conectar}>{dados.conta ? 'Reconectar com Facebook' : 'Conectar com Facebook'}</button>
+            {dados.conta ? <><strong>{dados.conta.tipo === 'INSTAGRAM' ? `@${dados.conta.instagramNome}` : dados.conta.paginaNome}</strong><p>{dados.conta.tipo === 'INSTAGRAM' ? 'Instagram conectado diretamente. Não precisa de Página do Facebook.' : dados.conta.instagramId ? `Instagram @${dados.conta.instagramNome}` : 'Instagram empresarial ainda não conectado a esta Página.'}</p></> : <p>Conecte diretamente seu Instagram empresarial. Para publicar no Facebook, é necessária uma Página.</p>}
+            <p className="admin-muted">Stories de perfis pessoais do Facebook não podem ser publicados por esta integração.</p>
+            <div className="stories-acoes"><button className="btn secundario" disabled={bloqueado || !dados.aplicativoConfigurado} onClick={conectar}>{dados.tipoAplicativo === 'INSTAGRAM' ? (dados.conta ? 'Reconectar com Instagram' : 'Conectar com Instagram') : (dados.conta ? 'Reconectar com Facebook' : 'Conectar com Facebook')}</button>
               {dados.conta && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Desconectar as redes e pausar as publicações?')) executar('/conexao', 'DELETE', undefined, 'Contas desconectadas e publicação pausada.', true); }}>Desconectar</button>}
             </div>
-            {!!dados.opcoes.length && <div className="campo stories-escolha-pagina"><label htmlFor="stories-pagina">Página autorizada</label><select id="stories-pagina" value={pagina} onChange={e => setPagina(e.target.value)}><option value="">Escolha a Página</option>{dados.opcoes.map(p => <option value={p.paginaId} key={p.paginaId}>{p.paginaNome}{p.instagramId ? ` · @${p.instagramNome}` : ''}</option>)}</select><button className="btn secundario" disabled={bloqueado || !pagina} onClick={() => executar('/conexao', 'PUT', { paginaId: pagina }, 'Página selecionada. Confira a programação e ative quando estiver pronta.', true)}>Usar esta Página</button></div>}
+            {!!dados.opcoes.length && <div className="campo stories-escolha-pagina"><label htmlFor="stories-pagina">{dados.tipoAplicativo === 'INSTAGRAM' ? 'Instagram autorizado' : 'Página autorizada'}</label><select id="stories-pagina" value={pagina} onChange={e => setPagina(e.target.value)}><option value="">Escolha {dados.tipoAplicativo === 'INSTAGRAM' ? 'o Instagram' : 'a Página'}</option>{dados.opcoes.map(p => <option value={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId} key={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId}>{p.tipo === 'INSTAGRAM' ? `@${p.instagramNome}` : `${p.paginaNome}${p.instagramId ? ` · @${p.instagramNome}` : ''}`}</option>)}</select><button className="btn secundario" disabled={bloqueado || !pagina} onClick={() => executar('/conexao', 'PUT', dados.tipoAplicativo === 'INSTAGRAM' ? { instagramId: pagina } : { paginaId: pagina }, 'Conta selecionada. Confira a programação antes de ativar.', true)}>{dados.tipoAplicativo === 'INSTAGRAM' ? 'Usar este Instagram' : 'Usar esta Página'}</button></div>}
             <details className="stories-preparar" open={!dados.aplicativoConfigurado}>
               <summary>{dados.aplicativoConfigurado ? 'Configuração do aplicativo Meta' : 'Preparar conexão com a Meta'}</summary>
               <p>Cadastre um aplicativo na Meta para autorizar a publicação nas suas contas. As credenciais ficam protegidas no servidor.</p>
               <a href="https://business.facebook.com/business/loginpage/?next=https%3A%2F%2Fdevelopers.facebook.com%2Fapps%2F" target="_blank" rel="noopener noreferrer">Abrir aplicativos da Meta ↗</a>
               <label>URL de retorno para cadastrar na Meta<input readOnly value={dados.callback} onFocus={e => e.target.select()} /></label>
-              <form onSubmit={async e => { e.preventDefault(); const resposta = await executar('/aplicativo', 'POST', { appId, appSecret }, 'Aplicativo preparado. Agora conecte com Facebook.'); if (resposta) { setAppSecret(''); setAppId(''); } }}>
+              <p>Para conexão direta, use o ID e a chave de <strong>Instagram → Configuração da API com login do Instagram</strong>. Eles são diferentes das credenciais gerais do aplicativo.</p>
+              <form onSubmit={async e => { e.preventDefault(); const resposta = await executar('/aplicativo', 'POST', { appId, appSecret, tipo: tipoApp }, `Aplicativo preparado. Agora conecte com ${tipoApp === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}.`, true); if (resposta) { setAppSecret(''); setAppId(''); setPagina(''); } }}>
+                <label>Tipo de conexão<select value={tipoApp} onChange={e => { setTipoApp(e.target.value); setAppId(''); setAppSecret(''); }}><option value="INSTAGRAM">Instagram direto · sem Página</option><option value="FACEBOOK">Facebook · Página e Instagram vinculado</option></select></label>
                 <label>ID do aplicativo<input required inputMode="numeric" value={appId} autoComplete="off" onChange={e => setAppId(e.target.value)} /></label>
                 <CampoSenha id="stories-app-secret" label="Chave secreta do aplicativo" value={appSecret} onChange={e => setAppSecret(e.target.value)} autoComplete="new-password" />
                 <button className="btn secundario" disabled={bloqueado || !appId || !appSecret}>Salvar aplicativo</button>
@@ -170,7 +174,7 @@ export default function Stories() {
             <h2>Programação</h2>
             {conflito && <AvisoInline titulo="A programação mudou em outra tela"><p>Carregar a versão atual substitui os ajustes deste formulário.</p><button type="button" className="btn secundario" onClick={() => carregar(sessao, true).then(() => setConflito(false)).catch(tratarErro)}>Carregar programação atual</button></AvisoInline>}
             <div className="stories-periodo"><label>Início<input type="date" disabled={bloqueado} required value={formulario.inicio} onChange={e => alterar('inicio', e.target.value)} /></label><label>Até<input type="date" disabled={bloqueado} required min={formulario.inicio} value={formulario.fim} onChange={e => alterar('fim', e.target.value)} /></label></div>
-            <fieldset><legend>Publicar em</legend>{['INSTAGRAM', 'FACEBOOK'].map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</label>)}</fieldset>
+            <fieldset><legend>Publicar em</legend>{['INSTAGRAM', 'FACEBOOK'].map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado || rede === 'FACEBOOK' && dados.conta?.tipo === 'INSTAGRAM'} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</label>)}</fieldset>
             <fieldset><legend>Horários de Brasília</legend><div className="stories-horarios">{formulario.horarios.map((horario, i) => <div key={i}><input type="time" disabled={bloqueado} required aria-label={`Horário ${i + 1}`} value={horario} onChange={e => alterar('horarios', formulario.horarios.map((h, j) => j === i ? e.target.value : h))} /><button type="button" disabled={bloqueado} aria-label={`Remover horário ${i + 1}`} onClick={() => alterar('horarios', formulario.horarios.filter((_, j) => j !== i))}>×</button></div>)}</div><button className="stories-remover" type="button" disabled={formulario.horarios.length >= 12} onClick={() => alterar('horarios', [...formulario.horarios, ''])}>+ Adicionar horário</button></fieldset>
             <p className="admin-muted">Uma arte por horário, compartilhada nas redes escolhidas. O sorteio fica salvo e a programação termina no dia indicado.</p>
             <div className="stories-acoes"><button className="btn secundario" disabled={bloqueado}>{dados.config.ativo ? 'Salvar alterações' : 'Salvar e manter pausado'}</button>{!dados.config.ativo && <button className="btn" value="ativar" disabled={bloqueado || !dados.conta || !dados.artes.some(a => a.ativo)}>Ativar publicações</button>}</div>
