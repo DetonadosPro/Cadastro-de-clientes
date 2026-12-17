@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { formatarCelular } from '../mascaras.js';
 
 const ACOES = [
+  { id: 'stories', titulo: 'Agendar stories', detalhe: 'Instagram e Facebook · acesso com senha mestra', rota: '/stories', grupo: 'Navegação', termos: 'stories story instagram facebook meta publicacoes agendar' },
   { id: 'configuracoes', titulo: 'Abrir Configurações', detalhe: 'Regras da Fonada e informações do sistema', rota: '/configuracoes', grupo: 'Navegação', termos: 'configuracoes limite segunda mensagem ajustes' },
   { id: 'agenda', titulo: 'Abrir Agenda', detalhe: 'Compromissos e entregas do dia', rota: '/agenda', grupo: 'Navegação', termos: 'hoje compromissos agenda' },
   { id: 'clientes', titulo: 'Ver clientes', detalhe: 'Pesquisar e consultar cadastros', rota: '/clientes', grupo: 'Navegação', termos: 'clientes contatos cadastros' },

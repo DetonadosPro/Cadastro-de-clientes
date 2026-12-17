@@ -1,0 +1,10 @@
+.stories-workspace { max-width: 820px; }
+.stories-card h2 { color: #243650; font-size: 19px; margin-bottom: 10px; }
+.stories-card p { color: #586b83; font-size: 14px; line-height: 1.7; }
+.stories-card .acesso-form { max-width: 430px; }
+.stories-passos { padding-left: 22px; margin: 22px 0; color: #344b66; font-size: 14px; line-height: 1.7; }
+.stories-passos li + li { margin-top: 10px; }
+.stories-acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.stories-acoes a { text-decoration: none; }
+.stories-nota { margin-top: 18px; max-width: 640px; }
+@media (max-width: 480px) { .stories-acoes > * { width: 100%; justify-content: center; } }
