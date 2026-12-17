@@ -31,6 +31,7 @@ async function preparar(page) {
 }
 async function entrar(page) {
   await expect(page.getByRole('heading',{name:'Artes da biblioteca'})).toBeVisible();
+  await page.locator('.stories-fila > summary').click();
 }
 
 test('abre diretamente com login normal, sem pedir senha mestra',async({page})=>{
@@ -58,6 +59,7 @@ test('prepara contas, envia artes, salva a programação e permite ativar e paus
   await page.getByRole('button',{name:'Atualizar',exact:true}).click();
   await page.getByLabel('Página autorizada').selectOption('12345');
   await page.getByRole('button',{name:'Usar esta Página'}).click();
+  await page.locator('.stories-contas > summary').click();
   await expect(page.getByText('Instagram @pombocorreio',{exact:true})).toBeVisible();
   await page.getByLabel('Início',{exact:true}).fill('2099-01-01');
   await page.getByLabel('Até',{exact:true}).fill('2099-01-01');
@@ -66,7 +68,7 @@ test('prepara contas, envia artes, salva a programação e permite ativar e paus
   expect(estado.painel.config.ativo).toBe(false);
   await page.getByRole('button',{name:'Ativar publicações',exact:true}).click();
   await expect(page.getByLabel('Situação do agendador')).toContainText('Ativada');
-  await page.getByRole('heading',{name:'Stories do Pombo-Correio',exact:true}).scrollIntoViewIfNeeded();
+  await page.getByRole('heading',{name:'Agendar stories',exact:true}).scrollIntoViewIfNeeded();
   await page.screenshot({path:'test-results/stories-agendador-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1)).toBe(false);
@@ -87,9 +89,9 @@ test('conexão direta escolhe Instagram e impede selecionar publicação em Pág
   await page.getByRole('button',{name:'Atualizar',exact:true}).click();
   await page.getByLabel('Instagram autorizado').selectOption('999');
   await page.getByRole('button',{name:'Usar este Instagram'}).click();
+  await page.locator('.stories-contas > summary').click();
   await expect(page.getByText('Instagram conectado diretamente. Não precisa de Página do Facebook.')).toBeVisible();
-  await expect(page.getByRole('checkbox',{name:'Facebook · Página'})).toBeDisabled();
-  await expect(page.getByRole('checkbox',{name:'Facebook · Página'})).not.toBeChecked();
+  await expect(page.getByRole('checkbox',{name:'Facebook · Página'})).toHaveCount(0);
 });
 
 test('conflito de programação preserva ajustes e permite carregar a versão atual',async({page})=>{
@@ -102,4 +104,43 @@ test('conflito de programação preserva ajustes e permite carregar a versão at
   estado.painel.config.versao=2;estado.painel.config.horarios=['08:00'];
   await page.getByRole('button',{name:'Carregar programação atual'}).click();
   await expect(page.getByLabel('Horário 1',{exact:true})).toHaveValue('08:00');
+});
+
+
+test('visual compacto, prévia acessível e configurações recolhidas',async({page})=>{
+  const estado=await preparar(page);
+  estado.painel.conta={tipo:'INSTAGRAM',instagramId:'999',instagramNome:'pombocorreiomensagens'};
+  estado.painel.tipoAplicativo='INSTAGRAM';estado.painel.aplicativoConfigurado=true;
+  estado.painel.config.redes=['INSTAGRAM'];
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Artes da biblioteca'})).toBeVisible();
+  expect(await page.locator('.stories-contas').evaluate(e=>e.open)).toBe(false);
+  expect(await page.locator('.stories-fila').evaluate(e=>e.open)).toBe(false);
+  const fixture=nome=>fileURLToPath(new URL(`../../backend/test/fixtures/${nome}`,import.meta.url));
+  await page.getByLabel('Adicionar artes',{exact:true}).setInputFiles([fixture('story.jpg'),fixture('story-alternativa.jpg')]);
+  await expect(page.locator('.stories-arte')).toHaveCount(2);
+  await page.locator('.stories-arte-preview').first().click();
+  await expect(page.getByRole('dialog',{name:'Prévia da arte'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button',{name:'Organizar artes'}).click();
+  await expect(page.getByRole('button',{name:'Remover arte'})).toHaveCount(2);
+  await page.getByRole('button',{name:'Concluir organização'}).click();
+  await page.getByRole('heading',{name:'Agendar stories',exact:true}).scrollIntoViewIfNeeded();
+  await page.screenshot({path:'test-results/stories-design-desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1)).toBe(false);
+  await page.screenshot({path:'test-results/stories-design-mobile.png',fullPage:true});
+});
+
+test('reconexão permite confirmar novamente a mesma conta e recolhe os controles depois',async({page})=>{
+  const estado=await preparar(page);
+  const conta={tipo:'INSTAGRAM',instagramId:'999',instagramNome:'pombocorreio'};
+  Object.assign(estado.painel,{conta,opcoes:[conta],tipoAplicativo:'INSTAGRAM',aplicativoConfigurado:true});
+  await page.goto('/stories?conexao=autorizada');
+  await page.getByLabel('Instagram autorizado').selectOption('999');
+  await page.getByRole('button',{name:'Usar este Instagram'}).click();
+  await expect(page).toHaveURL(/\/stories$/);
+  await expect(page.getByRole('button',{name:'Usar este Instagram'})).toHaveCount(0);
+  expect(estado.escritas.filter(e=>e.rota==='/api/stories/conexao').length).toBe(1);
 });

@@ -17,7 +17,7 @@ function programacaoInicial(config) {
 }
 
 export default function Stories() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [dados, setDados] = useState(null);
   const [formulario, setFormulario] = useState(null);
   const [erro, setErro] = useState('');
@@ -29,9 +29,22 @@ export default function Stories() {
   const [tipoApp, setTipoApp] = useState('INSTAGRAM');
   const [conflito, setConflito] = useState(false);
   const [historico, setHistorico] = useState(false);
-  const [limiteLinhas, setLimiteLinhas] = useState(25);
+  const [limiteLinhas, setLimiteLinhas] = useState(8);
+  const [organizando, setOrganizando] = useState(false);
+  const [preview, setPreview] = useState(null);
   const ocupado = useRef(false);
   const uploadRef = useRef(null);
+  const focoPreview = useRef(null);
+  function abrirPreview(arte) { focoPreview.current = document.activeElement; setPreview(arte); }
+
+  useEffect(() => {
+    if (!preview) return;
+    const anterior = focoPreview.current;
+    const fechar = e => { if (e.key === 'Escape') setPreview(null); if (e.key === 'Tab') { e.preventDefault(); document.querySelector('.stories-preview-fechar')?.focus(); } };
+    const overflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', fechar);
+    return () => { document.removeEventListener('keydown', fechar); document.body.style.overflow = overflow; anterior?.focus(); };
+  }, [preview]);
 
   function tratarErro(falha) { setErro(falha.message); }
   async function carregar(atualizarFormulario = false) {
@@ -53,6 +66,7 @@ export default function Stories() {
     try {
       const resposta = await api.stories.executar(caminho, metodo, corpo);
       await carregar(atualizarFormulario);
+      if (caminho === '/conexao' && metodo === 'PUT') setParams({}, { replace: true });
       setAviso(mensagem);
       if (atualizarFormulario) setConflito(false);
       return resposta;
@@ -99,42 +113,36 @@ export default function Stories() {
   const publicacoes = dados?.publicacoes.filter(p => historico ? new Date(p.agendado_em) < new Date() || ['FALHOU', 'INCERTO'].includes(p.status) : new Date(p.agendado_em) >= new Date() && p.status !== 'CANCELADO')
     .sort((a, b) => historico ? new Date(b.agendado_em) - new Date(a.agendado_em) : new Date(a.agendado_em) - new Date(b.agendado_em)) || [];
 
+  const ativas = dados?.artes.filter(a => a.ativo) || [];
+  const bytes = dados?.artes.reduce((total, a) => total + Number(a.bytes || 0), 0) || 0;
+  const proxima = dados?.publicacoes.filter(p => ['PENDENTE', 'PREPARANDO'].includes(p.status) && new Date(p.agendado_em) >= new Date())
+    .sort((a, b) => new Date(a.agendado_em) - new Date(b.agendado_em))[0];
+  const arteProxima = dados?.artes.find(a => a.id === proxima?.arte_id);
+  const opcoesPendentes = dados?.opcoes.filter(p => p.tipo === 'INSTAGRAM' ? p.instagramId !== dados.conta?.instagramId || acessoRecebido : p.paginaId !== dados.conta?.paginaId || acessoRecebido) || [];
+  const alterado = dados && formulario && ['inicio', 'fim', 'horarios', 'redes'].some(c => JSON.stringify(formulario[c]) !== JSON.stringify(dados.config[c]));
+
   return <div className="admin-workspace stories-workspace">
     <header className="admin-header">
-      <div><h1>Stories do Pombo-Correio</h1><p>Suas artes publicadas automaticamente no Instagram ou nos stories de uma Página do Facebook.</p></div>
+      <div><span className="admin-eyebrow">DIVULGAÇÃO</span><h1>Agendar stories</h1><p>Escolha as artes. Defina os horários. Deixe acontecer.</p></div>
     </header>
     {erro && <AvisoInline titulo="Confira os stories">{erro}</AvisoInline>}
     {aviso && <p className="stories-aviso" role="status">{aviso}</p>}
-    {acessoRecebido && <p className="stories-aviso" role="status">Autorização da Meta recebida. Escolha a conta e confira a programação.</p>}
+    {acessoRecebido && !dados?.conta && <p className="stories-aviso" role="status">Autorização da Meta recebida. Escolha a conta e confira a programação.</p>}
     {erroConexao && <AvisoInline titulo="Conexão não concluída">Confira a configuração da Meta e tente conectar novamente.</AvisoInline>}
     {!dados || !formulario ? <><EstadoCarregando rotulo="Abrindo o agendador…" /><button className="btn secundario" onClick={() => carregar(true).catch(tratarErro)}>Tentar novamente</button></> : <>
       <section className={`stories-resumo ${dados.config.ativo ? 'ativo' : ''}`} aria-label="Situação do agendador">
-        <div><span>Publicação automática</span><strong>{dados.config.ativo ? 'Ativada' : 'Pausada'}</strong><small>{dados.config.ativo ? `Até ${dados.config.fim.split('-').reverse().join('/')} · horário de Brasília` : 'Ative depois de conferir as artes, as contas e os horários.'}</small></div>
-        <div><span>Biblioteca</span><strong>{dados.artes.filter(a => a.ativo).length} artes ativas</strong><small>{(dados.artes.reduce((total, a) => total + Number(a.bytes || 0), 0) / 1048576).toFixed(1)} MB de 12 MB · até 1 MB por arte</small></div>
+        <div className="stories-situacao"><i aria-hidden="true" /><strong>{dados.config.ativo ? 'Ativada' : 'Pausada'}</strong><span>{dados.config.ativo ? 'Publicação automática' : 'Publicação automática pausada'}</span></div>
+        <div className="stories-resumo-proxima">{proxima ? <><span>{dados.config.ativo ? 'Próximo story' : 'Próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong></> : <span>{ativas.length ? 'Defina os horários para começar' : 'Adicione sua primeira arte'}</span>}</div>
         {dados.config.ativo && <button className="btn secundario" disabled={bloqueado} onClick={() => executar('/pausar', 'POST', {}, 'Novos envios pausados.', true)}>Pausar publicações</button>}
       </section>
-      <div className="stories-layout">
-        <section className="admin-card stories-biblioteca">
-          <div className="stories-secao-topo"><div><h2>Artes da biblioteca</h2><p>JPG, PNG ou WebP. Ajustamos para o formato de story, preservando a arte inteira.</p></div>
-            <label className={`btn stories-upload ${bloqueado ? 'desabilitado' : ''}`}>Adicionar artes<input ref={uploadRef} type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Adicionar artes" disabled={bloqueado} onChange={enviarArtes} /></label>
-          </div>
-          {ocupacao.startsWith('Enviando') && <p role="status">{ocupacao}</p>}
-          {!dados.artes.length ? <div className="stories-vazio"><strong>Adicione as primeiras artes</strong><p>O agendador alterna as imagens e evita repetir uma arte antes de usar as outras disponíveis.</p></div> : <div className="stories-grade">{dados.artes.map(arte => <article className={`stories-arte ${!arte.ativo ? 'inativa' : ''}`} key={arte.id}>
-            <img src={arte.url} alt={arte.nome} loading="lazy" />
-            <strong title={arte.nome}>{arte.nome}</strong>
-            <label><input type="checkbox" checked={arte.ativo} disabled={bloqueado} onChange={e => executar(`/artes/${arte.id}`, 'PUT', { ativo: e.target.checked }, 'Biblioteca e programação atualizadas.')} />Usar na programação</label>
-            <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Remover esta arte da biblioteca e dos próximos agendamentos? O histórico será mantido.')) executar(`/artes/${arte.id}`, 'DELETE', undefined, 'Arte removida.'); }}>Remover arte</button>
-          </article>)}</div>}
-        </section>
-        <aside className="stories-lateral">
-          <section className="admin-card stories-contas">
-            <h2>Contas conectadas</h2>
+          <details className="stories-contas" open={!dados.conta || opcoesPendentes.length > 0}>
+            <summary><span className="stories-conta-icone" aria-hidden="true">◎</span><span><strong>{dados.conta ? (dados.conta.instagramNome ? `@${dados.conta.instagramNome}` : dados.conta.paginaNome) : 'Conectar uma conta'}</strong><small>{dados.conta ? 'Conta conectada' : 'Prepare o destino dos seus stories'}</small></span><span className="stories-conta-editar">{dados.conta ? 'Gerenciar conexão' : 'Configurar'} <b aria-hidden="true">⌄</b></span></summary><div className="stories-contas-conteudo">
             {dados.conta ? <><strong>{dados.conta.tipo === 'INSTAGRAM' ? `@${dados.conta.instagramNome}` : dados.conta.paginaNome}</strong><p>{dados.conta.tipo === 'INSTAGRAM' ? 'Instagram conectado diretamente. Não precisa de Página do Facebook.' : dados.conta.instagramId ? `Instagram @${dados.conta.instagramNome}` : 'Instagram empresarial ainda não conectado a esta Página.'}</p></> : <p>Conecte diretamente seu Instagram empresarial. Para publicar no Facebook, é necessária uma Página.</p>}
             <p className="admin-muted">Stories de perfis pessoais do Facebook não podem ser publicados por esta integração.</p>
             <div className="stories-acoes"><button className="btn secundario" disabled={bloqueado || !dados.aplicativoConfigurado} onClick={conectar}>{dados.tipoAplicativo === 'INSTAGRAM' ? (dados.conta ? 'Reconectar com Instagram' : 'Conectar com Instagram') : (dados.conta ? 'Reconectar com Facebook' : 'Conectar com Facebook')}</button>
               {dados.conta && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Desconectar as redes e pausar as publicações?')) executar('/conexao', 'DELETE', undefined, 'Contas desconectadas e publicação pausada.', true); }}>Desconectar</button>}
             </div>
-            {!!dados.opcoes.length && <div className="campo stories-escolha-pagina"><label htmlFor="stories-pagina">{dados.tipoAplicativo === 'INSTAGRAM' ? 'Instagram autorizado' : 'Página autorizada'}</label><select id="stories-pagina" value={pagina} onChange={e => setPagina(e.target.value)}><option value="">Escolha {dados.tipoAplicativo === 'INSTAGRAM' ? 'o Instagram' : 'a Página'}</option>{dados.opcoes.map(p => <option value={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId} key={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId}>{p.tipo === 'INSTAGRAM' ? `@${p.instagramNome}` : `${p.paginaNome}${p.instagramId ? ` · @${p.instagramNome}` : ''}`}</option>)}</select><button className="btn secundario" disabled={bloqueado || !pagina} onClick={() => executar('/conexao', 'PUT', dados.tipoAplicativo === 'INSTAGRAM' ? { instagramId: pagina } : { paginaId: pagina }, 'Conta selecionada. Confira a programação antes de ativar.', true)}>{dados.tipoAplicativo === 'INSTAGRAM' ? 'Usar este Instagram' : 'Usar esta Página'}</button></div>}
+            {!!opcoesPendentes.length && <div className="campo stories-escolha-pagina"><label htmlFor="stories-pagina">{dados.tipoAplicativo === 'INSTAGRAM' ? 'Instagram autorizado' : 'Página autorizada'}</label><select id="stories-pagina" value={pagina} onChange={e => setPagina(e.target.value)}><option value="">Escolha {dados.tipoAplicativo === 'INSTAGRAM' ? 'o Instagram' : 'a Página'}</option>{opcoesPendentes.map(p => <option value={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId} key={p.tipo === 'INSTAGRAM' ? p.instagramId : p.paginaId}>{p.tipo === 'INSTAGRAM' ? `@${p.instagramNome}` : `${p.paginaNome}${p.instagramId ? ` · @${p.instagramNome}` : ''}`}</option>)}</select><button className="btn secundario" disabled={bloqueado || !pagina} onClick={() => executar('/conexao', 'PUT', dados.tipoAplicativo === 'INSTAGRAM' ? { instagramId: pagina } : { paginaId: pagina }, 'Conta selecionada. Confira a programação antes de ativar.', true)}>{dados.tipoAplicativo === 'INSTAGRAM' ? 'Usar este Instagram' : 'Usar esta Página'}</button></div>}
             <details className="stories-preparar" open={!dados.aplicativoConfigurado}>
               <summary>{dados.aplicativoConfigurado ? 'Configuração do aplicativo Meta' : 'Preparar conexão com a Meta'}</summary>
               <p>Cadastre um aplicativo na Meta para autorizar a publicação nas suas contas. As credenciais ficam protegidas no servidor.</p>
@@ -148,27 +156,45 @@ export default function Stories() {
                 <button className="btn secundario" disabled={bloqueado || !appId || !appSecret}>Salvar aplicativo</button>
               </form>
             </details>
-          </section>
+          </div></details>
+      <div className="stories-layout">
+        <section className="admin-card stories-biblioteca">
+          <div className="stories-secao-topo"><div><h2 aria-label="Artes da biblioteca">Artes da biblioteca <span className="stories-contagem">{dados.artes.length}</span></h2><p>{ativas.length ? `${ativas.length} na rotação · alternadas automaticamente` : 'Suas imagens, prontas para entrar em cena.'}</p></div>
+            <label className={`btn stories-upload ${bloqueado ? 'desabilitado' : ''}`}><span aria-hidden="true">＋</span> Adicionar artes<input ref={uploadRef} type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Adicionar artes" disabled={bloqueado} onChange={enviarArtes} /></label>
+          </div>
+          {ocupacao.startsWith('Enviando') && <p role="status">{ocupacao}</p>}
+          {!dados.artes.length ? <div className="stories-vazio"><span className="stories-vazio-icone" aria-hidden="true">▧</span><strong>Sua próxima história começa aqui</strong><p>Adicione suas artes. A gente cuida da rotação.</p><small>JPG, PNG ou WebP</small></div> : <div className="stories-grade">{dados.artes.map(arte => <article className={`stories-arte ${!arte.ativo ? 'inativa' : ''}`} key={arte.id}>
+            <button type="button" className="stories-arte-preview" aria-label={`Ampliar ${arte.nome}`} onClick={() => abrirPreview(arte)}><img src={arte.url} alt={arte.nome} loading="lazy" /><span className="stories-arte-ampliar" aria-hidden="true">↗</span></button>
+            <strong title={arte.nome}>{arte.nome}</strong>
+            <label><input type="checkbox" checked={arte.ativo} disabled={bloqueado} onChange={e => executar(`/artes/${arte.id}`, 'PUT', { ativo: e.target.checked }, 'Biblioteca e programação atualizadas.')} /><span>{arte.ativo ? 'Na rotação' : 'Pausada'}</span></label>
+            {organizando && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Remover esta arte da biblioteca e dos próximos agendamentos? O histórico será mantido.')) executar(`/artes/${arte.id}`, 'DELETE', undefined, 'Arte removida.'); }}>Remover arte</button>}
+          </article>)}</div>}
+          <footer className="stories-biblioteca-rodape"><span>{(bytes / 1048576).toFixed(1)} de 12 MB</span>{!!dados.artes.length && <button type="button" className="stories-remover" aria-pressed={organizando} onClick={() => setOrganizando(!organizando)}>{organizando ? 'Concluir organização' : 'Organizar artes'}</button>}</footer>
+        </section>
+        <aside className="stories-lateral">
           <form className="admin-card stories-programacao" onSubmit={salvarProgramacao}>
-            <h2>Programação</h2>
+            <div className="stories-programacao-titulo"><span className="stories-secao-numero" aria-hidden="true">◷</span><div><h2>Programação</h2><p>Seu ritmo, todos os dias.</p></div></div>
             {conflito && <AvisoInline titulo="A programação mudou em outra tela"><p>Carregar a versão atual substitui os ajustes deste formulário.</p><button type="button" className="btn secundario" onClick={() => carregar(true).then(() => setConflito(false)).catch(tratarErro)}>Carregar programação atual</button></AvisoInline>}
             <div className="stories-periodo"><label>Início<input type="date" disabled={bloqueado} required value={formulario.inicio} onChange={e => alterar('inicio', e.target.value)} /></label><label>Até<input type="date" disabled={bloqueado} required min={formulario.inicio} value={formulario.fim} onChange={e => alterar('fim', e.target.value)} /></label></div>
-            <fieldset><legend>Publicar em</legend>{['INSTAGRAM', 'FACEBOOK'].map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado || rede === 'FACEBOOK' && dados.conta?.tipo === 'INSTAGRAM'} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</label>)}</fieldset>
+            <fieldset className="stories-redes"><legend>Publicar em</legend>{(dados.conta?.tipo === 'INSTAGRAM' ? ['INSTAGRAM'] : ['INSTAGRAM', 'FACEBOOK']).map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado || rede === 'FACEBOOK' && dados.conta?.tipo === 'INSTAGRAM'} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</label>)}</fieldset>
             <fieldset><legend>Horários de Brasília</legend><div className="stories-horarios">{formulario.horarios.map((horario, i) => <div key={i}><input type="time" disabled={bloqueado} required aria-label={`Horário ${i + 1}`} value={horario} onChange={e => alterar('horarios', formulario.horarios.map((h, j) => j === i ? e.target.value : h))} /><button type="button" disabled={bloqueado} aria-label={`Remover horário ${i + 1}`} onClick={() => alterar('horarios', formulario.horarios.filter((_, j) => j !== i))}>×</button></div>)}</div><button className="stories-remover" type="button" disabled={formulario.horarios.length >= 12} onClick={() => alterar('horarios', [...formulario.horarios, ''])}>+ Adicionar horário</button></fieldset>
-            <p className="admin-muted">Uma arte por horário, compartilhada nas redes escolhidas. O sorteio fica salvo e a programação termina no dia indicado.</p>
-            <div className="stories-acoes"><button className="btn secundario" disabled={bloqueado}>{dados.config.ativo ? 'Salvar alterações' : 'Salvar e manter pausado'}</button>{!dados.config.ativo && <button className="btn" value="ativar" disabled={bloqueado || !dados.conta || !dados.artes.some(a => a.ativo)}>Ativar publicações</button>}</div>
+            <p className="stories-nota">Uma arte por horário · horário de Brasília</p>
+            <div className="stories-acoes stories-salvar"><button className="btn secundario" disabled={bloqueado}>{dados.config.ativo ? 'Salvar alterações' : 'Salvar e manter pausado'}</button>{!dados.config.ativo && <button className="btn" value="ativar" disabled={bloqueado || !dados.conta || !dados.artes.some(a => a.ativo)}>Ativar publicações</button>}</div>
+            {alterado && <small className="stories-nao-salvo" role="status">Você tem alterações para salvar.</small>}
           </form>
+          {arteProxima && <div className="stories-proxima-arte"><button className="stories-miniatura" aria-label="Ampliar próxima arte" onClick={() => abrirPreview(arteProxima)}><img src={arteProxima.url} alt="Próxima arte programada" /></button><div><span>{dados.config.ativo ? 'Próxima na programação' : 'Arte do próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong><small>{proxima.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</small></div></div>}
         </aside>
       </div>
-      <section className="admin-card stories-fila">
-        <div className="stories-secao-topo"><h2>Publicações</h2><button className="btn secundario" disabled={bloqueado} onClick={() => carregar().catch(tratarErro)}>Atualizar</button></div>
-        <div className="stories-abas" role="tablist" aria-label="Publicações de stories"><button role="tab" aria-selected={!historico} onClick={() => { setHistorico(false); setLimiteLinhas(25); }}>Próximos horários</button><button role="tab" aria-selected={historico} onClick={() => { setHistorico(true); setLimiteLinhas(25); }}>Histórico</button></div>
+      <details className="admin-card stories-fila"><summary><span>Publicações</span><small>Próximos horários e histórico</small><b aria-hidden="true">⌄</b></summary><div className="stories-fila-conteudo">
+        <div className="stories-secao-topo"><button className="btn secundario" disabled={bloqueado} onClick={() => carregar().catch(tratarErro)}>Atualizar</button></div>
+        <div className="stories-abas" role="tablist" aria-label="Publicações de stories"><button role="tab" aria-selected={!historico} onClick={() => { setHistorico(false); setLimiteLinhas(8); }}>Próximos horários</button><button role="tab" aria-selected={historico} onClick={() => { setHistorico(true); setLimiteLinhas(8); }}>Histórico</button></div>
         {!publicacoes.length ? <p className="stories-vazio">{historico ? 'As tentativas de publicação aparecerão aqui.' : 'Salve a programação para ver os próximos horários.'}</p> : <><div className="stories-tabela"><table><thead><tr><th>Horário</th><th>Arte</th><th>Rede</th><th>Situação</th></tr></thead><tbody>{publicacoes.slice(0, limiteLinhas).map(p => <tr key={p.id}>
           <td>{formatoData(p.agendado_em)}</td><td>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}
             {p.status === 'INCERTO' && <button className="stories-remover" disabled={bloqueado} onClick={async () => { const resultado = await executar(`/publicacoes/${p.id}/verificar`, 'POST', {}, ''); if (resultado) setAviso(resultado.confirmado ? 'Publicação confirmada pela Meta.' : 'A Meta ainda não confirmou. Confira os stories na própria rede.'); }}>Verificar confirmação</button>}
             {p.status === 'FALHOU' && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Tentar publicar esta arte novamente agora?')) executar(`/publicacoes/${p.id}/repetir`, 'POST', {}, 'Nova tentativa agendada para o próximo minuto.'); }}>Tentar novamente</button>}
           </td></tr>)}</tbody></table></div>{publicacoes.length > limiteLinhas && <button className="btn secundario" onClick={() => setLimiteLinhas(limiteLinhas + 25)}>Ver mais horários</button>}</>}
-      </section>
+      </div></details>
     </>}
+    {preview && <div className="stories-preview-fundo" onClick={() => setPreview(null)}><section className="stories-preview-dialog" role="dialog" aria-modal="true" aria-label="Prévia da arte" onClick={e => e.stopPropagation()}><button autoFocus className="stories-preview-fechar" aria-label="Fechar prévia" onClick={() => setPreview(null)}>×</button><img src={preview.url} alt={preview.nome} /><p>{preview.nome}</p></section></div>}
   </div>;
 }
