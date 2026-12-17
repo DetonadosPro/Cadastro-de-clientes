@@ -9,7 +9,23 @@ import './stories.css';
 
 const NOMES_STATUS = { PENDENTE: 'Agendado', PREPARANDO: 'Preparando', PUBLICANDO: 'Publicando', PUBLICADO: 'Publicado', FALHOU: 'Falhou', INCERTO: 'Sem confirmação', CANCELADO: 'Cancelado', EXPIRADO: 'Horário perdido' };
 const diaHoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-const formatoData = data => new Date(data).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const diaPublicacao = data => new Date(data).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'short' }).replace(' de ', ' ').replace('.', '');
+const horaPublicacao = data => new Date(data).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const formatoData = data => `${diaPublicacao(data)} · ${horaPublicacao(data)}`;
+function CampoAgendamento({ tipo, rotulo, value, onChange, disabled, min }) {
+  const input = useRef(null);
+  function abrir() {
+    try { if (input.current.showPicker) input.current.showPicker(); else input.current.focus(); }
+    catch { input.current.focus(); }
+  }
+  return <span className={`stories-editor-campo ${tipo === 'time' ? 'hora' : 'data'}`}>
+    <input ref={input} type={tipo} aria-label={rotulo} required disabled={disabled} min={min} value={value} onChange={onChange} />
+    <button type="button" className="stories-abrir-seletor" disabled={disabled} aria-label={`Escolher ${rotulo.toLowerCase()}`} onClick={abrir}>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{tipo === 'date' ? <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4m8-4v4M8 14h2m4 0h2" /></> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}</svg>
+    </button>
+  </span>;
+}
+
 function programacaoInicial(config) {
   const hoje = diaHoje();
   const [ano, mes] = hoje.split('-').map(Number);
@@ -175,9 +191,9 @@ export default function Stories() {
           <form className="admin-card stories-programacao" onSubmit={salvarProgramacao}>
             <div className="stories-programacao-titulo"><span className="stories-secao-numero" aria-hidden="true">◷</span><div><h2>Programação</h2><p>Seu ritmo, todos os dias.</p></div></div>
             {conflito && <AvisoInline titulo="A programação mudou em outra tela"><p>Carregar a versão atual substitui os ajustes deste formulário.</p><button type="button" className="btn secundario" onClick={() => carregar(true).then(() => setConflito(false)).catch(tratarErro)}>Carregar programação atual</button></AvisoInline>}
-            <div className="stories-periodo"><label>Início<input type="date" disabled={bloqueado} required value={formulario.inicio} onChange={e => alterar('inicio', e.target.value)} /></label><label>Até<input type="date" disabled={bloqueado} required min={formulario.inicio} value={formulario.fim} onChange={e => alterar('fim', e.target.value)} /></label></div>
+            <div className="stories-periodo"><label><span>Início</span><CampoAgendamento tipo="date" rotulo="Início" disabled={bloqueado} value={formulario.inicio} onChange={e => alterar('inicio', e.target.value)} /></label><label><span>Até</span><CampoAgendamento tipo="date" rotulo="Até" disabled={bloqueado} min={formulario.inicio} value={formulario.fim} onChange={e => alterar('fim', e.target.value)} /></label></div>
             <fieldset className="stories-redes"><legend>Publicar em</legend>{(dados.conta?.tipo === 'INSTAGRAM' ? ['INSTAGRAM'] : ['INSTAGRAM', 'FACEBOOK']).map(rede => <label className="stories-checkbox" key={rede}><input type="checkbox" disabled={bloqueado || rede === 'FACEBOOK' && dados.conta?.tipo === 'INSTAGRAM'} checked={formulario.redes.includes(rede)} onChange={e => alterar('redes', e.target.checked ? [...formulario.redes, rede] : formulario.redes.filter(r => r !== rede))} />{rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</label>)}</fieldset>
-            <fieldset><legend>Horários de Brasília</legend><div className="stories-horarios">{formulario.horarios.map((horario, i) => <div key={i}><input type="time" disabled={bloqueado} required aria-label={`Horário ${i + 1}`} value={horario} onChange={e => alterar('horarios', formulario.horarios.map((h, j) => j === i ? e.target.value : h))} /><button type="button" disabled={bloqueado} aria-label={`Remover horário ${i + 1}`} onClick={() => alterar('horarios', formulario.horarios.filter((_, j) => j !== i))}>×</button></div>)}</div><button className="stories-remover" type="button" disabled={formulario.horarios.length >= 12} onClick={() => alterar('horarios', [...formulario.horarios, ''])}>+ Adicionar horário</button></fieldset>
+            <fieldset><legend>Horários de Brasília</legend><div className="stories-horarios">{formulario.horarios.map((horario, i) => <div className="stories-horario-item" key={i}><CampoAgendamento tipo="time" rotulo={`Horário ${i + 1}`} disabled={bloqueado} value={horario} onChange={e => alterar('horarios', formulario.horarios.map((h, j) => j === i ? e.target.value : h))} /><button className="stories-excluir-horario" type="button" disabled={bloqueado} aria-label={`Remover horário ${i + 1}`} onClick={() => alterar('horarios', formulario.horarios.filter((_, j) => j !== i))}>×</button></div>)}</div><button className="stories-remover" type="button" disabled={formulario.horarios.length >= 12} onClick={() => alterar('horarios', [...formulario.horarios, ''])}>+ Adicionar horário</button></fieldset>
             <p className="stories-nota">Uma arte por horário · horário de Brasília</p>
             <div className="stories-acoes stories-salvar"><button className="btn secundario" disabled={bloqueado}>{dados.config.ativo ? 'Salvar alterações' : 'Salvar e manter pausado'}</button>{!dados.config.ativo && <button className="btn" value="ativar" disabled={bloqueado || !dados.conta || !dados.artes.some(a => a.ativo)}>Ativar publicações</button>}</div>
             {alterado && <small className="stories-nao-salvo" role="status">Você tem alterações para salvar.</small>}
@@ -189,7 +205,7 @@ export default function Stories() {
         <div className="stories-secao-topo"><button className="btn secundario" disabled={bloqueado} onClick={() => carregar().catch(tratarErro)}>Atualizar</button></div>
         <div className="stories-abas" role="tablist" aria-label="Publicações de stories"><button role="tab" aria-selected={!historico} onClick={() => { setHistorico(false); setLimiteLinhas(8); }}>Próximos horários</button><button role="tab" aria-selected={historico} onClick={() => { setHistorico(true); setLimiteLinhas(8); }}>Histórico</button></div>
         {!publicacoes.length ? <p className="stories-vazio">{historico ? 'As tentativas de publicação aparecerão aqui.' : 'Salve a programação para ver os próximos horários.'}</p> : <><div className="stories-tabela"><table><thead><tr><th>Horário</th><th>Arte</th><th>Rede</th><th>Situação</th></tr></thead><tbody>{publicacoes.slice(0, limiteLinhas).map(p => <tr key={p.id}>
-          <td>{formatoData(p.agendado_em)}</td><td>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}
+          <td><time className="stories-data-publicacao" dateTime={p.agendado_em}><span>{diaPublicacao(p.agendado_em)}</span><strong>{horaPublicacao(p.agendado_em)}</strong></time></td><td>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}
             {p.status === 'INCERTO' && <button className="stories-remover" disabled={bloqueado} onClick={async () => { const resultado = await executar(`/publicacoes/${p.id}/verificar`, 'POST', {}, ''); if (resultado) setAviso(resultado.confirmado ? 'Publicação confirmada pela Meta.' : 'A Meta ainda não confirmou. Confira os stories na própria rede.'); }}>Verificar confirmação</button>}
             {p.status === 'FALHOU' && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Tentar publicar esta arte novamente agora?')) executar(`/publicacoes/${p.id}/repetir`, 'POST', {}, 'Nova tentativa agendada para o próximo minuto.'); }}>Tentar novamente</button>}
           </td></tr>)}</tbody></table></div>{publicacoes.length > limiteLinhas && <button className="btn secundario" onClick={() => setLimiteLinhas(limiteLinhas + 25)}>Ver mais horários</button>}</>}
