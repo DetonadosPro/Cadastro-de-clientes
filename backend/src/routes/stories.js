@@ -90,7 +90,7 @@ router.get('/', rota(async (req, res) => {
   const opcoes = decifrarOuNulo(conexao.rows[0]?.opcoes) || [];
   const { base, redirect } = configuracaoMeta();
   res.json({ config: { ...config.rows[0], ativo: config.rows[0].ativo && Boolean(conta) }, conta: resumoConta(conta), opcoes: opcoes.map(resumoConta),
-    aplicativoConfigurado: Boolean(await aplicativo()), tipoAplicativo: (await aplicativo())?.tipo || 'FACEBOOK', callback: redirect,
+    limiteBibliotecaBytes: 20 * 1024 * 1024, aplicativoConfigurado: Boolean(await aplicativo()), tipoAplicativo: (await aplicativo())?.tipo || 'FACEBOOK', callback: redirect,
     artes: artes.rows.map(a => ({ ...a, url: `${base}/api/stories/publico/${a.publico}.jpg` })),
     publicacoes: publicacoes.rows.map(({ publico, conta_id, ...p }) => p) });
 }));
@@ -203,7 +203,7 @@ router.post('/artes', rota(async (req, res) => {
     const quantidade = (await banco.query('SELECT COUNT(*)::int total FROM stories_artes WHERE removido_em IS NULL')).rows[0].total;
     if (quantidade >= 200) throw falha('A biblioteca tem 200 artes. Remova as antigas antes de adicionar outras.');
     const espaco = (await banco.query('SELECT COALESCE(SUM(octet_length(conteudo)),0)::int bytes FROM stories_artes WHERE removido_em IS NULL')).rows[0].bytes;
-    if (espaco + conteudo.length > 12 * 1024 * 1024) throw falha('A biblioteca atingiu 12 MB. Remova artes antigas para manter o armazenamento econômico.');
+    if (espaco + conteudo.length > 20 * 1024 * 1024) throw falha('A biblioteca atingiu 20 MB. Remova artes antigas para manter o armazenamento econômico.');
     await banco.query('INSERT INTO stories_artes(id,nome,conteudo,hash,publico,categoria) VALUES ($1,$2,$3,$4,$5,$6)', [id, nome.trim(), conteudo, hash, crypto.randomUUID(), categoria]);
     await planejar(banco);
   });

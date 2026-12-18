@@ -31,7 +31,7 @@ O aplicativo precisa atender às exigências de privacidade, exclusão de dados,
 ## Biblioteca e programação
 
 - JPG, PNG e WebP são convertidos no dispositivo para JPEG 1080 × 1920. A imagem inteira é preservada, com margens brancas quando necessário.
-- Cada JPEG tem até 1 MB. A biblioteca tem até 200 artes e 12 MB no total para limitar armazenamento, tráfego e tamanho dos backups.
+- Cada JPEG tem até 1 MB. A biblioteca tem até 200 artes e 20 MB no total para limitar armazenamento, tráfego e tamanho dos backups.
 - Cada horário usa a mesma arte nas redes escolhidas. O sorteio é equilibrado por programação e evita artes consecutivas iguais quando há mais de uma ativa.
 - O sorteio fica salvo. Reinicializações preservam a arte escolhida e a identificação de cada publicação.
 - Salvar alterações ou mudar a biblioteca refaz os agendamentos ainda pendentes. O histórico de publicações permanece.
