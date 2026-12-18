@@ -223,3 +223,17 @@ test('remoção em lote confirma uma vez e mantém artes não selecionadas',asyn
  await expect(page.locator('.stories-arte')).toHaveCount(0);
  expect(estado.escritas.filter(e=>e.rota==='/api/stories/artes/remover')).toHaveLength(2);
 });
+
+test('próximo horário mostra as duas categorias e suas artes',async({page})=>{
+ const estado=await preparar(page);
+ const fs=await import('node:fs/promises');
+ const jpg=await fs.readFile(fileURLToPath(new URL('../../backend/test/fixtures/story.jpg',import.meta.url)));
+ estado.painel.artes=['FONADA','AO_VIVO'].map((categoria,i)=>({id:`par-${i}`,nome:`Arte ${categoria}`,categoria,ativo:true,bytes:12000,url:'data:image/jpeg;base64,'+jpg.toString('base64')}));
+ estado.painel.publicacoes=estado.painel.artes.map(a=>({id:a.id,arte_id:a.id,arte_nome:a.nome,categoria:a.categoria,rede:'INSTAGRAM',status:'PENDENTE',agendado_em:'2099-01-01T12:00:00-03:00'}));
+ await page.reload();
+ await expect(page.locator('.stories-proximo-par .stories-miniatura')).toHaveCount(2);
+ await expect(page.locator('.stories-proximo-par')).toContainText('Ao vivo');
+ await expect(page.locator('.stories-proximo-par')).toContainText('Fonadas');
+ await page.locator('.stories-fila > summary').click();
+ await expect(page.locator('.stories-area-publicacao')).toHaveText(['Fonadas','Ao vivo']);
+});

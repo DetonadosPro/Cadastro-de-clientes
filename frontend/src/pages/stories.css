@@ -882,3 +882,11 @@
 .stories-workspace .stories-marcar-arte { margin-bottom:6px; }
 .stories-workspace .stories-marcar-arte input[type=checkbox] { appearance:auto; width:16px; height:16px; background:none; }
 .stories-workspace .stories-marcar-arte input[type=checkbox]:before { content:none; }
+.stories-proximo-par { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 4px; }
+.stories-proximo-par-titulo { grid-column:1 / -1; display:flex; justify-content:space-between; gap:8px; font-size:10px; color:#708198; }
+.stories-proximo-par-titulo strong { color:#4c637f; font-weight:600; }
+.stories-proximo-par .stories-proxima-arte { padding:0; gap:8px; display:flex; min-width:0; }
+.stories-proximo-par .stories-proxima-arte > div { min-width:0; }
+.stories-proximo-par small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:90px; }
+.stories-area-publicacao { display:block; font-size:10px; font-weight:650; color:#456c99; margin-bottom:4px; }
+@media(max-width:850px) { .stories-proximo-par { display:none; } }

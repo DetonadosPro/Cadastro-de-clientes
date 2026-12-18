@@ -126,7 +126,8 @@ export default function Stories() {
   const bytes = dados?.artes.reduce((total, a) => total + Number(a.bytes || 0), 0) || 0;
   const proxima = dados?.publicacoes.filter(p => ['PENDENTE', 'PREPARANDO'].includes(p.status) && new Date(p.agendado_em) >= new Date())
     .sort((a, b) => new Date(a.agendado_em) - new Date(b.agendado_em))[0];
-  const arteProxima = dados?.artes.find(a => a.id === proxima?.arte_id);
+  const proximas = proxima ? dados.publicacoes.filter(p => p.agendado_em === proxima.agendado_em && ['PENDENTE','PREPARANDO'].includes(p.status)).filter((p,i,todos) => todos.findIndex(outro => outro.arte_id === p.arte_id) === i) : [];
+  const nomeArea = tipo => tipo === 'AO_VIVO' ? 'Ao vivo' : 'Fonadas';
   const opcoesPendentes = dados?.opcoes.filter(p => p.tipo === 'INSTAGRAM' ? p.instagramId !== dados.conta?.instagramId || acessoRecebido : p.paginaId !== dados.conta?.paginaId || acessoRecebido) || [];
   const alterado = dados && formulario && ['inicio', 'fim', 'horarios', 'redes'].some(c => JSON.stringify(formulario[c]) !== JSON.stringify(dados.config[c]));
 
@@ -141,7 +142,7 @@ export default function Stories() {
     {!dados || !formulario ? <><EstadoCarregando rotulo="Abrindo o agendador…" /><button className="btn secundario" onClick={() => carregar(true).catch(tratarErro)}>Tentar novamente</button></> : <>
       <section className={`stories-resumo ${dados.config.ativo ? 'ativo' : ''}`} aria-label="Situação do agendador">
         <div className="stories-situacao"><i aria-hidden="true" /><strong>{dados.config.ativo ? 'Ativada' : 'Pausada'}</strong><span>{dados.config.ativo ? 'Publicação automática' : 'Publicação automática pausada'}</span></div>
-        <div className="stories-resumo-proxima">{proxima ? <><span>{dados.config.ativo ? 'Próximo story' : 'Próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong></> : <span>{ativas.length ? 'Defina os horários para começar' : 'Adicione sua primeira arte'}</span>}</div>
+        <div className="stories-resumo-proxima">{proxima ? <><span>{dados.config.ativo ? `Próximo horário · ${proximas.length} arte(s)` : 'Próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong></> : <span>{ativas.length ? 'Defina os horários para começar' : 'Adicione sua primeira arte'}</span>}</div>
         {dados.config.ativo && <button className="btn secundario" disabled={bloqueado} onClick={() => executar('/pausar', 'POST', {}, 'Novos envios pausados.', true)}>Pausar publicações</button>}
       </section>
           <details className="stories-contas" open={!dados.conta || opcoesPendentes.length > 0}>
@@ -195,14 +196,15 @@ export default function Stories() {
             <div className="stories-acoes stories-salvar"><button className="btn secundario" disabled={bloqueado}>{dados.config.ativo ? 'Salvar alterações' : 'Salvar e manter pausado'}</button>{!dados.config.ativo && <button className="btn" value="ativar" disabled={bloqueado || !dados.conta || !dados.artes.some(a => a.ativo)}>Ativar publicações</button>}</div>
             {alterado && <small className="stories-nao-salvo" role="status">Você tem alterações para salvar.</small>}
           </form>
-          {arteProxima && <div className="stories-proxima-arte"><button className="stories-miniatura" aria-label="Ampliar próxima arte" onClick={() => abrirPreview(arteProxima)}><img src={arteProxima.url} alt="Próxima arte programada" /></button><div><span>{dados.config.ativo ? 'Próxima na programação' : 'Arte do próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong><small>{proxima.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook · Página'}</small></div></div>}
+          {!!proximas.length && <div className="stories-proximo-par"><div className="stories-proximo-par-titulo"><span>{dados.config.ativo ? 'Próxima publicação' : 'Próximo horário salvo'}</span><strong>{formatoData(proxima.agendado_em)}</strong></div>{proximas.map(p => { const arte = dados.artes.find(a => a.id === p.arte_id); return arte && <div className="stories-proxima-arte" key={p.id}><button className="stories-miniatura" aria-label={`Ampliar próxima arte de ${nomeArea(p.categoria)}`} onClick={() => abrirPreview(arte)}><img src={arte.url} alt={`Próxima arte de ${nomeArea(p.categoria)}`} /></button><div><strong>{nomeArea(p.categoria)}</strong><small>{arte.nome}</small></div></div>; })}</div>}
+
         </aside>
       </div>
       <details className="admin-card stories-fila"><summary><span>Publicações</span><small>Próximos horários e histórico</small><b aria-hidden="true">⌄</b></summary><div className="stories-fila-conteudo">
         <div className="stories-secao-topo"><button className="btn secundario" disabled={bloqueado} onClick={() => carregar().catch(tratarErro)}>Atualizar</button></div>
         <div className="stories-abas" role="tablist" aria-label="Publicações de stories"><button role="tab" aria-selected={!historico} onClick={() => { setHistorico(false); setLimiteLinhas(8); }}>Próximos horários</button><button role="tab" aria-selected={historico} onClick={() => { setHistorico(true); setLimiteLinhas(8); }}>Histórico</button></div>
         {!publicacoes.length ? <p className="stories-vazio">{historico ? 'As tentativas de publicação aparecerão aqui.' : 'Salve a programação para ver os próximos horários.'}</p> : <><div className="stories-tabela"><table><thead><tr><th>Horário</th><th>Arte</th><th>Rede</th><th>Situação</th></tr></thead><tbody>{publicacoes.slice(0, limiteLinhas).map(p => <tr key={p.id}>
-          <td><time className="stories-data-publicacao" dateTime={p.agendado_em}><span>{diaPublicacao(p.agendado_em)}</span><strong>{horaPublicacao(p.agendado_em)}</strong></time></td><td>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}
+          <td><time className="stories-data-publicacao" dateTime={p.agendado_em}><span>{diaPublicacao(p.agendado_em)}</span><strong>{horaPublicacao(p.agendado_em)}</strong></time></td><td><span className="stories-area-publicacao">{nomeArea(p.categoria)}</span>{p.arte_nome}</td><td>{p.rede === 'INSTAGRAM' ? 'Instagram' : 'Facebook'}</td><td><span className={`stories-status ${p.status}`}>{NOMES_STATUS[p.status]}</span>{p.erro && <small>{p.erro}</small>}
             {p.status === 'INCERTO' && <button className="stories-remover" disabled={bloqueado} onClick={async () => { const resultado = await executar(`/publicacoes/${p.id}/verificar`, 'POST', {}, ''); if (resultado) setAviso(resultado.confirmado ? 'Publicação confirmada pela Meta.' : 'A Meta ainda não confirmou. Confira os stories na própria rede.'); }}>Verificar confirmação</button>}
             {p.status === 'FALHOU' && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Tentar publicar esta arte novamente agora?')) executar(`/publicacoes/${p.id}/repetir`, 'POST', {}, 'Nova tentativa agendada para o próximo minuto.'); }}>Tentar novamente</button>}
           </td></tr>)}</tbody></table></div>{publicacoes.length > limiteLinhas && <button className="btn secundario" onClick={() => setLimiteLinhas(limiteLinhas + 25)}>Ver mais horários</button>}</>}
