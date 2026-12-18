@@ -12,6 +12,7 @@ async function preparar(page) {
       expect(req.headers().authorization).toBe('Bearer qa');
       if(req.method()==='GET')return route.fulfill({json:painel});
       const dados=req.method()==='DELETE'?null:req.postDataJSON();escritas.push({rota:url.pathname,dados});
+      if(url.pathname==='/api/stories/artes/remover')painel.artes=painel.artes.filter(a=>!dados.ids.includes(a.id));
       if(url.pathname==='/api/stories/aplicativo'){painel.aplicativoConfigurado=true;painel.tipoAplicativo=dados.tipo;}
       if(url.pathname==='/api/stories/artes')painel.artes.push({id:dados.id,nome:dados.nome,categoria:dados.categoria,ativo:true,bytes:Math.floor(dados.imagem.length*.75),url:'data:image/jpeg;base64,'+dados.imagem});
       if(url.pathname.startsWith('/api/stories/artes/') && req.method()==='PUT')Object.assign(painel.artes.find(a=>a.id===url.pathname.split('/').at(-1)),dados);
@@ -201,4 +202,24 @@ test('bibliotecas separadas enviam para a área escolhida e permitem mover arte'
  await expect(page.locator('.stories-arte')).toHaveCount(0);
  await page.getByRole('tab',{name:/Fonadas/}).click();
  await expect(page.locator('.stories-arte')).toHaveCount(2);
+});
+
+
+test('remoção em lote confirma uma vez e mantém artes não selecionadas',async({page})=>{
+ const estado=await preparar(page);await entrar(page);
+ const fixture=nome=>fileURLToPath(new URL(`../../backend/test/fixtures/${nome}`,import.meta.url));
+ await page.getByLabel('Adicionar artes',{exact:true}).setInputFiles([fixture('story.jpg'),fixture('story-alternativa.jpg')]);
+ await page.getByRole('button',{name:'Organizar artes'}).click();
+ await page.getByLabel('Selecionar story.jpg',{exact:true}).check();
+ page.once('dialog',d=>d.dismiss());
+ await page.getByRole('button',{name:'Remover selecionadas'}).click();
+ await expect(page.locator('.stories-arte')).toHaveCount(2);
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Remover selecionadas'}).click();
+ await expect(page.locator('.stories-arte')).toHaveCount(1);
+ await page.getByLabel('Todas de Fonadas').check();
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Remover selecionadas'}).click();
+ await expect(page.locator('.stories-arte')).toHaveCount(0);
+ expect(estado.escritas.filter(e=>e.rota==='/api/stories/artes/remover')).toHaveLength(2);
 });

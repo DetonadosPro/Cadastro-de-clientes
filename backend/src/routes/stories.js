@@ -223,6 +223,19 @@ router.put('/artes/:id', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
+router.post('/artes/remover', rota(async (req, res) => {
+  const ids = req.body.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some(id => typeof id !== 'string' || !UUID.test(id)) || new Set(ids).size !== ids.length) throw falha('Selecione as artes que deseja remover.');
+  const removidas = await transacaoStories(pool, async banco => {
+    if ((await banco.query("SELECT id FROM stories_publicacoes WHERE arte_id=ANY($1::uuid[]) AND status IN ('PREPARANDO','PUBLICANDO','INCERTO') LIMIT 1", [ids])).rowCount) throw falha('Uma das artes tem publicação em andamento ou sem confirmação. Confira o histórico antes de remover o grupo.', 409);
+    const resultado = await banco.query('UPDATE stories_artes SET ativo=FALSE,removido_em=NOW(),conteudo=NULL WHERE id=ANY($1::uuid[]) AND removido_em IS NULL RETURNING id', [ids]);
+    if (!(await banco.query('SELECT id FROM stories_artes WHERE ativo AND removido_em IS NULL LIMIT 1')).rowCount) await banco.query('UPDATE stories_config SET ativo=FALSE,versao=versao+1 WHERE id=1');
+    await planejar(banco);
+    return resultado.rowCount;
+  });
+  res.json({ ok: true, removidas });
+}));
+
 router.delete('/artes/:id', rota(async (req, res) => {
   if (!UUID.test(req.params.id)) throw falha('Arte inválida.');
   await transacaoStories(pool, async banco => {

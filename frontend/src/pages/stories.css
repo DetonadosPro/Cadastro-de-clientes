@@ -876,3 +876,9 @@
 .stories-data-publicacao strong { font-size: 13px; color: #345375; font-weight: 600; }
 @media (min-width: 1500px) and (min-height: 850px) { .stories-workspace { max-width: 1320px; } .stories-layout { grid-template-columns: minmax(0, 1fr) 380px; } .stories-workspace .stories-horarios.muitos { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stories-workspace .stories-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stories-workspace .stories-arte { max-width: 145px; } .stories-periodo { grid-template-columns: 1fr; } .stories-programacao .stories-editor-campo input { font-size: 16px; } }
+.stories-selecao { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:10px 12px; margin-bottom:14px; border:1px solid #d9e4f2; border-radius:12px; background:#f4f8fd; font-size:11px; color:#526e90; }
+.stories-selecao label { display:flex; align-items:center; gap:8px; cursor:pointer; }
+.stories-selecao .btn { margin-left:auto; min-height:32px; font-size:11px; }
+.stories-workspace .stories-marcar-arte { margin-bottom:6px; }
+.stories-workspace .stories-marcar-arte input[type=checkbox] { appearance:auto; width:16px; height:16px; background:none; }
+.stories-workspace .stories-marcar-arte input[type=checkbox]:before { content:none; }

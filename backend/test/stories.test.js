@@ -223,6 +223,14 @@ test('PostgreSQL: proteção, biblioteca, agenda persistida, duas redes, concorr
     const metaPar=async(caminho, token, parametros, metodo)=> { if(caminho.endsWith('/media_publish')) {enviosDuplos++;return {id:'publicado'};}return metodo==='POST'?{id:'container'}:{status_code:'FINISHED'}; };
     await executarCicloStories(banco.pool,metaPar);await executarCicloStories(banco.pool,metaPar);
     assert.equal(enviosDuplos,4);
+    const lote = (await banco.pool.query('SELECT id FROM stories_artes WHERE removido_em IS NULL LIMIT 2')).rows.map(a=>a.id);
+    assert.equal((await enviar('/artes/remover','POST',{ids:[lote[0],lote[0]]})).status,400);
+    await banco.pool.query("UPDATE stories_publicacoes SET status='INCERTO' WHERE arte_id=$1",[lote[0]]);
+    assert.equal((await enviar('/artes/remover','POST',{ids:lote})).status,409);
+    assert.equal((await banco.pool.query('SELECT COUNT(*)::int total FROM stories_artes WHERE id=ANY($1::uuid[]) AND removido_em IS NULL',[lote])).rows[0].total,2);
+    await banco.pool.query("UPDATE stories_publicacoes SET status='PUBLICADO' WHERE arte_id=ANY($1::uuid[])",[lote]);
+    assert.equal((await enviar('/artes/remover','POST',{ids:lote})).dados.removidas,2);
+    assert.equal((await enviar('/artes/remover','POST',{ids:lote})).dados.removidas,0);
     assert.equal((await enviar('/conexao', 'DELETE')).status, 200);
     assert.equal((await enviar('')).dados.conta, null);
     await banco.pool.query("UPDATE stories_conexao SET aplicativo='chave-antiga',credenciais='chave-antiga',opcoes='chave-antiga' WHERE id=1");

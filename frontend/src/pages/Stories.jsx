@@ -33,6 +33,7 @@ export default function Stories() {
   const [conflito, setConflito] = useState(false);
   const [historico, setHistorico] = useState(false);
   const [limiteLinhas, setLimiteLinhas] = useState(8);
+  const [selecionadas, setSelecionadas] = useState([]);
   const [organizando, setOrganizando] = useState(false);
   const [categoria, setCategoria] = useState('FONADA');
   const [paginaArtes, setPaginaArtes] = useState(0);
@@ -55,6 +56,7 @@ export default function Stories() {
   async function carregar(atualizarFormulario = false) {
     const painel = await api.stories.painel();
     setDados(painel);
+    setSelecionadas(ids => ids.filter(id => painel.artes.some(a => a.id === id && (a.categoria || 'FONADA') === categoria)));
     if (atualizarFormulario) setFormulario(programacaoInicial(painel.config));
   }
   useEffect(() => {
@@ -170,15 +172,17 @@ export default function Stories() {
             <label className={`btn stories-upload ${bloqueado ? 'desabilitado' : ''}`}><span aria-hidden="true">＋</span> Adicionar artes<input ref={uploadRef} type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Adicionar artes" disabled={bloqueado} onChange={enviarArtes} /></label>
           </div>
           {ocupacao.startsWith('Enviando') && <p role="status">{ocupacao}</p>}
-          <div className="stories-abas" role="tablist" aria-label="Áreas de artes">{[['FONADA','Fonadas'],['AO_VIVO','Ao vivo']].map(([id, nome]) => <button key={id} role="tab" aria-selected={categoria === id} onClick={() => { setCategoria(id); setPaginaArtes(0); }}>{nome} · {dados.artes.filter(a => (a.categoria || 'FONADA') === id).length}</button>)}</div>
+          <div className="stories-abas" role="tablist" aria-label="Áreas de artes">{[['FONADA','Fonadas'],['AO_VIVO','Ao vivo']].map(([id, nome]) => <button key={id} role="tab" aria-selected={categoria === id} onClick={() => { setCategoria(id); setPaginaArtes(0); setSelecionadas([]); }}>{nome} · {dados.artes.filter(a => (a.categoria || 'FONADA') === id).length}</button>)}</div>
+          {organizando && !!artesDaArea.length && <div className="stories-selecao"><label><input type="checkbox" disabled={bloqueado} checked={artesDaArea.every(a => selecionadas.includes(a.id))} onChange={e => setSelecionadas(e.target.checked ? artesDaArea.map(a => a.id) : [])} />Todas de {categoria === 'FONADA' ? 'Fonadas' : 'Ao vivo'}</label><span>{selecionadas.length} selecionada(s)</span><button className="btn secundario" disabled={bloqueado || !selecionadas.length} onClick={async () => { if (!confirm(`Remover ${selecionadas.length} arte(s) da biblioteca e dos próximos agendamentos? O histórico será mantido.`)) return; const r = await executar('/artes/remover', 'POST', { ids: selecionadas }, 'Artes removidas.', true); if (r) setSelecionadas([]); }}>Remover selecionadas</button></div>}
           {!artesDaArea.length ? <div className="stories-vazio"><span className="stories-vazio-icone" aria-hidden="true">▧</span><strong>Sua próxima história começa aqui</strong><p>Adicione suas artes. A gente cuida da rotação.</p><small>JPG, PNG ou WebP</small></div> : <div className="stories-grade">{artesDaArea.slice(paginaBiblioteca * 6, paginaBiblioteca * 6 + 6).map(arte => <article className={`stories-arte ${!arte.ativo ? 'inativa' : ''}`} key={arte.id}>
+            {organizando && <label className="stories-marcar-arte"><input type="checkbox" aria-label={`Selecionar ${arte.nome}`} disabled={bloqueado} checked={selecionadas.includes(arte.id)} onChange={e => setSelecionadas(ids => e.target.checked ? [...ids, arte.id] : ids.filter(id => id !== arte.id))} />Selecionar</label>}
             <button type="button" className="stories-arte-preview" aria-label={`Ampliar ${arte.nome}`} onClick={() => abrirPreview(arte)}><img src={arte.url} alt={arte.nome} loading="lazy" /><span className="stories-arte-ampliar" aria-hidden="true">↗</span></button>
             <strong title={arte.nome}>{arte.nome}</strong>
             <label><input type="checkbox" checked={arte.ativo} disabled={bloqueado} onChange={e => executar(`/artes/${arte.id}`, 'PUT', { ativo: e.target.checked }, 'Biblioteca e programação atualizadas.')} /><span>{arte.ativo ? 'Na rotação' : 'Pausada'}</span></label>
             {organizando && <select aria-label={`Área de ${arte.nome}`} value={arte.categoria || 'FONADA'} disabled={bloqueado} onChange={e => executar(`/artes/${arte.id}`, 'PUT', { ativo: arte.ativo, categoria: e.target.value }, 'Arte movida. Programação atualizada.')}><option value="FONADA">Fonadas</option><option value="AO_VIVO">Ao vivo</option></select>}
             {organizando && <button className="stories-remover" disabled={bloqueado} onClick={() => { if (confirm('Remover esta arte da biblioteca e dos próximos agendamentos? O histórico será mantido.')) executar(`/artes/${arte.id}`, 'DELETE', undefined, 'Arte removida.'); }}>Remover arte</button>}
           </article>)}</div>}
-          <footer className="stories-biblioteca-rodape">{artesDaArea.length > 6 && <div className="stories-paginas"><button type="button" aria-label="Artes anteriores" disabled={!paginaBiblioteca} onClick={() => setPaginaArtes(paginaBiblioteca - 1)}>‹</button><span>{paginaBiblioteca + 1} / {Math.ceil(artesDaArea.length / 6)}</span><button type="button" aria-label="Próximas artes" disabled={(paginaBiblioteca + 1) * 6 >= artesDaArea.length} onClick={() => setPaginaArtes(paginaBiblioteca + 1)}>›</button></div>}<span>{(bytes / 1048576).toFixed(1)} de 12 MB</span>{!!dados.artes.length && <button type="button" className="stories-remover" aria-pressed={organizando} onClick={() => setOrganizando(!organizando)}>{organizando ? 'Concluir organização' : 'Organizar artes'}</button>}</footer>
+          <footer className="stories-biblioteca-rodape">{artesDaArea.length > 6 && <div className="stories-paginas"><button type="button" aria-label="Artes anteriores" disabled={!paginaBiblioteca} onClick={() => setPaginaArtes(paginaBiblioteca - 1)}>‹</button><span>{paginaBiblioteca + 1} / {Math.ceil(artesDaArea.length / 6)}</span><button type="button" aria-label="Próximas artes" disabled={(paginaBiblioteca + 1) * 6 >= artesDaArea.length} onClick={() => setPaginaArtes(paginaBiblioteca + 1)}>›</button></div>}<span>{(bytes / 1048576).toFixed(1)} de 12 MB</span>{!!dados.artes.length && <button type="button" className="stories-remover" aria-pressed={organizando} onClick={() => { setOrganizando(!organizando); setSelecionadas([]); }}>{organizando ? 'Concluir organização' : 'Organizar artes'}</button>}</footer>
         </section>
         <aside className="stories-lateral">
           <form className="admin-card stories-programacao" onSubmit={salvarProgramacao}>
