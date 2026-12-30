@@ -172,19 +172,21 @@ test('controles das duas modalidades são acessíveis', async ({ page }) => {
 });
 
 
-test('filtro Outros reúne depósito e loja, preservando PIX e presencial', async ({page}) => {
+test('Depósito/PIX reúne as duas formas e Outros mantém loja separado', async ({page}) => {
  await preparar(page,true);
  await page.getByLabel('Forma para impressão').selectOption('outros');
- await expect(page.locator('.grupo-cobranca')).toHaveCount(2);
+ await expect(page.locator('.grupo-cobranca')).toHaveCount(1);
  await expect(page).toHaveURL(/forma=outros/);
  await page.reload();
  await expect(page.getByLabel('Forma para impressão')).toHaveValue('outros');
- await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(1);
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(0);
  await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Loja'})).toHaveCount(1);
  await page.getByLabel('Forma para impressão').selectOption('presencial');
  await expect(page.locator('.grupo-cobranca')).toHaveCount(1);
  await expect(page.locator('.grupo-cobranca')).toContainText('Maria Aparecida');
  await page.getByLabel('Forma para impressão').selectOption('pix');
  await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Loja'})).toHaveCount(0);
- await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(0);
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(1);
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Ana Maria'})).toHaveCount(1);
+ await expect(page.getByRole('option',{name:'Depósito/PIX',exact:true})).toHaveCount(1);
 });

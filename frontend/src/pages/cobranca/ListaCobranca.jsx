@@ -240,8 +240,10 @@ export default function ListaCobranca({ mostrarCabecalho = true }) {
     else pedidos = filtrarPorSituacao(pendentes, filtroRapido);
     if (formaFiltro === 'todos') return pedidos;
     return pedidos.filter((pedido) => {
-      const forma = String(pedido.formaPagamento || '').trim().toLowerCase();
-      return formaFiltro === 'outros' ? !['pix', 'presencial'].includes(forma) : forma === formaFiltro;
+      const forma = String(pedido.formaPagamento || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const depositoOuPix = ['pix', 'deposito', 'deposito/pix', 'pix/deposito'].includes(forma);
+      if (formaFiltro === 'pix') return depositoOuPix;
+      return formaFiltro === 'outros' ? !depositoOuPix && forma !== 'presencial' : forma === formaFiltro;
     });
   }, [filtroRapido, formaFiltro, pendentes, pagasOrdenadas, recebidasNoMes]);
   const lista = useListaIncremental(pedidosFiltrados, `${filtroRapido}:${formaFiltro}:${cobrarDia}:${nome}:${os}`);
@@ -434,7 +436,7 @@ export default function ListaCobranca({ mostrarCabecalho = true }) {
             <select id="cobranca-forma-impressao" value={formaFiltro} onChange={(e) => aplicarFormaFiltro(e.target.value)}>
               <option value="todos">Todos</option>
               <option value="presencial">Presencial</option>
-              <option value="pix">PIX</option>
+              <option value="pix">Depósito/PIX</option>
               <option value="outros">Outros</option>
             </select>
           </div>
