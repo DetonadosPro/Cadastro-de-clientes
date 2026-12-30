@@ -173,7 +173,7 @@ export default function ListaCobranca({ mostrarCabecalho = true }) {
   const [filtroRapido, setFiltroRapido] = useState(() => parametrosUrl.get('filtro') || (parametrosUrl.get('cobrarDia') ? 'data' : 'todas'));
   const [formaFiltro, setFormaFiltro] = useState(() => {
     const forma = parametrosUrl.get('forma');
-    return ['presencial', 'pix'].includes(forma) ? forma : 'todos';
+    return ['presencial', 'pix', 'outros'].includes(forma) ? forma : 'todos';
   });
   const [nome, setNome] = useState(() => parametrosUrl.get('nome') || '');
   const [os, setOs] = useState(() => parametrosUrl.get('os') || '');
@@ -239,7 +239,10 @@ export default function ListaCobranca({ mostrarCabecalho = true }) {
     else if (filtroRapido === 'data') pedidos = pendentes;
     else pedidos = filtrarPorSituacao(pendentes, filtroRapido);
     if (formaFiltro === 'todos') return pedidos;
-    return pedidos.filter((pedido) => String(pedido.formaPagamento || '').toLowerCase() === formaFiltro);
+    return pedidos.filter((pedido) => {
+      const forma = String(pedido.formaPagamento || '').trim().toLowerCase();
+      return formaFiltro === 'outros' ? !['pix', 'presencial'].includes(forma) : forma === formaFiltro;
+    });
   }, [filtroRapido, formaFiltro, pendentes, pagasOrdenadas, recebidasNoMes]);
   const lista = useListaIncremental(pedidosFiltrados, `${filtroRapido}:${formaFiltro}:${cobrarDia}:${nome}:${os}`);
   const pedidosVisiveis = lista.itensVisiveis;
@@ -432,6 +435,7 @@ export default function ListaCobranca({ mostrarCabecalho = true }) {
               <option value="todos">Todos</option>
               <option value="presencial">Presencial</option>
               <option value="pix">PIX</option>
+              <option value="outros">Outros</option>
             </select>
           </div>
         </div>

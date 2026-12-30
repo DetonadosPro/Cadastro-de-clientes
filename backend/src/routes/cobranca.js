@@ -25,6 +25,7 @@ function formaPagamento(periodo) {
     .replace(/[\u0300-\u036f]/g, '');
   if (texto.includes('PIX')) return 'PIX';
   if (texto.includes('DEPOSITO')) return 'DEPÓSITO';
+  if (/LOJA|PESSOALMENTE|OUTR[OA]|TRANSFERENCIA|BOLETO|CARTAO/.test(texto)) return 'OUTROS';
   return 'PRESENCIAL';
 }
 

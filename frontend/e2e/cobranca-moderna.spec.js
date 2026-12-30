@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-async function preparar(page) {
+async function preparar(page, formasExtras = false) {
   const gravacoes = [];
   await page.clock.setFixedTime(new Date('2026-10-06T13:00:00Z'));
   await page.addInitScript(() => {
@@ -17,6 +17,10 @@ async function preparar(page) {
     { id: 13, cliente_id: 102, nome: 'João Silva', senha_os: '126', cobranca: '15/10/26', valor: 80, pagou: 'NÃO', formaPagamento: 'PIX', versao: 1 },
     { id: 14, cliente_id: 103, nome: 'Carla Souza', senha_os: '127', cobranca: '02/10/26', valor: 60, pagou: 'SIM', formaPagamento: 'PIX', dataPagamento: '02/10/26', versao: 1 },
   ];
+  if (formasExtras) fonadas.push(
+    { ...fonadas[0], id: 51, cliente_id: 501, nome: 'Cliente Depósito', senha_os: '501', formaPagamento: 'DEPÓSITO' },
+    { ...fonadas[0], id: 52, cliente_id: 502, nome: 'Cliente Loja', senha_os: '502', formaPagamento: 'OUTROS' },
+  );
   fonadas[0].destinatarios = ['Fernanda', 'Carlos'];
   fonadas[0].data_pedido = '20/09/26';
   fonadas[1].destinatarios = ['Victor'];
@@ -165,4 +169,22 @@ test('controles das duas modalidades são acessíveis', async ({ page }) => {
     const resultado = await new AxeBuilder({ page }).include('.cobranca-moderna').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(resultado.violations).toEqual([]);
   }
+});
+
+
+test('filtro Outros reúne depósito e loja, preservando PIX e presencial', async ({page}) => {
+ await preparar(page,true);
+ await page.getByLabel('Forma para impressão').selectOption('outros');
+ await expect(page.locator('.grupo-cobranca')).toHaveCount(2);
+ await expect(page).toHaveURL(/forma=outros/);
+ await page.reload();
+ await expect(page.getByLabel('Forma para impressão')).toHaveValue('outros');
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(1);
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Loja'})).toHaveCount(1);
+ await page.getByLabel('Forma para impressão').selectOption('presencial');
+ await expect(page.locator('.grupo-cobranca')).toHaveCount(1);
+ await expect(page.locator('.grupo-cobranca')).toContainText('Maria Aparecida');
+ await page.getByLabel('Forma para impressão').selectOption('pix');
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Loja'})).toHaveCount(0);
+ await expect(page.locator('.grupo-cobranca').filter({hasText:'Cliente Depósito'})).toHaveCount(0);
 });
